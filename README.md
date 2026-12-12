@@ -29,7 +29,7 @@ schedules them, backs up their encrypted keystores, and monitors their health an
 ## Install
 
 The catalog is `https://kxlops.github.io/nfleet-app-types-theta/index.yaml`. Add it under
-`types.catalogs` in `.nfleet.yml`:
+`types.catalogs` in `nfleet.yaml`:
 
 ```yaml
 types:
