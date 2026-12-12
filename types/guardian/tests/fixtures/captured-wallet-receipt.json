@@ -1,0 +1,84 @@
+{
+  "chain_id": "mainnet",
+  "epoch": "37311602",
+  "height": "30704901",
+  "parent": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "transactions_hash": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "state_hash": "0xcccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+  "timestamp": "1794774622",
+  "proposer": "0x1111111111111111111111111111111111111111",
+  "hcc": {
+    "Votes": [
+      {
+        "Block": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "ID": "0x1111111111111111111111111111111111111111",
+        "Epoch": "37311602",
+        "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+      }
+    ],
+    "BlockHash": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  "guardian_votes": {
+    "Block": "0x5555555555555555555555555555555555555555555555555555555555555555",
+    "Gcp": "0x9999999999999999999999999999999999999999999999999999999999999999",
+    "Multiplies": [
+      0,
+      12,
+      34
+    ],
+    "Signature": {}
+  },
+  "elite_edge_node_votes": {
+    "Block": "0x5555555555555555555555555555555555555555555555555555555555555555",
+    "Multiplies": [
+      1,
+      2
+    ],
+    "Addresses": [
+      "0x1111111111111111111111111111111111111111",
+      "0x2222222222222222222222222222222222222222"
+    ],
+    "Signature": {}
+  },
+  "children": [
+    "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  ],
+  "status": 4,
+  "hash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+  "transactions": [
+    {
+      "raw": {
+        "proposer": {
+          "address": "0x1111111111111111111111111111111111111111",
+          "coins": {
+            "thetawei": "0",
+            "tfuelwei": "0"
+          },
+          "sequence": "0",
+          "signature": ""
+        },
+        "outputs": [
+          {
+            "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "coins": {
+              "thetawei": "0",
+              "tfuelwei": "4411764705882352941"
+            }
+          },
+          {
+            "address": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "coins": {
+              "thetawei": "0",
+              "tfuelwei": "5588235294117647064"
+            }
+          }
+        ],
+        "block_height": "30704900"
+      },
+      "type": 0,
+      "hash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+      "receipt": null
+    }
+  ],
+  "_note": "Captured finalized coinbase block shape with a staking-wallet output. Outputs reduced to two entries; addresses, block height, output index and hashes replaced with placeholders."
+}

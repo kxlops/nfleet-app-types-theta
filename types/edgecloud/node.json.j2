@@ -1,0 +1,11 @@
+{
+  "node_id": {{ settings.runtime.name | quoted }},
+  "cpus": {{ settings.resources.cpus }},
+  "memory_bytes": {{ settings.resources.memory_bytes }},
+  "gpu_price": {{ settings.resources.gpu.price | quoted }},
+  "dns_fallbacks": {{ settings.application.dns_fallbacks | quoted }},
+  "ephemeral_storage_gib": {{ settings.application.ephemeral_storage_gib }},
+  "auto_onboard": {{ 'true' if settings.application.auto_onboard else 'false' }},
+  "startup_grace_seconds": {{ settings.runtime.startup_grace_seconds }}
+}
+

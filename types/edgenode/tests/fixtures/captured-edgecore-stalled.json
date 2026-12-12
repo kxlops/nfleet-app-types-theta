@@ -1,0 +1,33 @@
+{
+  "captured": "Captured edgecore RPC responses from stalled Edge Nodes before restart; heights and addresses sanitized.",
+  "edgenode-0022": {
+    "note": "The probe had sent 17 peers and block 36,625,790 in every sample for 160 hours.",
+    "edgecore.GetStatus": {
+      "result": {
+        "address": "0x...",
+        "chain_id": "mainnet",
+        "current_height": "0",
+        "current_time": "1794789121",
+        "peer_id": "0x..."
+      }
+    },
+    "edgecore.GetPeers": {
+      "result": {
+        "peers": []
+      }
+    }
+  },
+  "edgenode-0009": {
+    "note": "The probe had sent 7 peers for 18 hours. Of edgecore.GetStatus only the height was recorded; it did not move.",
+    "edgecore.GetStatus": {
+      "result": {
+        "current_height": "36697373"
+      }
+    },
+    "edgecore.GetPeers": {
+      "result": {
+        "peers": []
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+[Unit]
+Description=Read-only EdgeCloud container telemetry and incident capture
+After=edgecloud.service kubelet.service containerd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/experiment-monitor
+TimeoutStartSec=55
+UMask=0077
+Nice=10
+CPUQuota=25%
+MemoryMax=128M
+NoNewPrivileges=true

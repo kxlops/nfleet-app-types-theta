@@ -1,0 +1,11 @@
+[Unit]
+Description=Observe EdgeCloud readiness and network every minute
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=67s
+AccuracySec=5s
+Unit=edgecloud-monitor.service
+
+[Install]
+WantedBy=timers.target

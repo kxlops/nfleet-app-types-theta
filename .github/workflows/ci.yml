@@ -1,0 +1,37 @@
+name: ci
+# The package tests, the public check and the version check on every push and pull request, and
+# the strict pack with a released nfleet. No secrets exist in this repository, and a pull request
+# from a fork runs with a read-only token.
+# This file is the same in every nfleet App Type repository.
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+env:
+  # The nfleet release that lints the packages (`nfleet type pack --strict`): its version, and the
+  # SHA-256 of nfleet_<version>_linux_amd64.tar.gz from that release's SHA256SUMS. While the
+  # version is empty the lint step is skipped: there is no public nfleet release yet.
+  NFLEET_VERSION: ""
+  NFLEET_SHA256: ""
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # All tags: the version check holds a published version to its tag.
+          fetch-depth: 0
+          fetch-tags: true
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-yaml
+      - run: make test
+      - name: make lint
+        run: |
+          if [ -z "$NFLEET_VERSION" ]; then
+            echo "::notice::make lint was skipped: no nfleet release is pinned in ci.yml yet"
+            exit 0
+          fi
+          scripts/ci-lint.sh "$NFLEET_VERSION" "$NFLEET_SHA256" \
+            "https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/index.yaml"

@@ -1,0 +1,50 @@
+name: {{ settings.runtime.name | quoted }}
+services:
+  guardian:
+    image: {{ settings.runtime.image | quoted }}
+    pull_policy: never
+    container_name: {{ settings.runtime.name | quoted }}
+    init: true
+    command: [python3, /managed/start.py]
+    user: {{ (settings.runtime.uid|string ~ ':' ~ settings.runtime.gid|string) | quoted }}
+    restart: unless-stopped
+    read_only: true
+    cpus: {{ settings.resources.cpus }}
+    cpuset: {{ settings.resources.cpuset | quoted }}
+    mem_limit: {{ settings.resources.memory_bytes }}
+    memswap_limit: {{ settings.resources.memory_bytes }}
+    pids_limit: {{ settings.runtime.pids }}
+    stop_signal: SIGINT
+    stop_grace_period: 30s
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      TMPDIR: /theta/tmp
+    labels:
+      org.nfleet.managed: 'true'
+      org.nfleet.app_id: {{ settings.runtime.name | quoted }}
+    volumes:
+      - type: bind
+        source: {{ settings.runtime.data_dir | quoted }}
+        target: /theta
+        bind: {create_host_path: false}
+      - type: bind
+        source: {{ (settings.runtime.directory ~ '/runtime') | quoted }}
+        target: /managed
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: {{ (settings.runtime.directory ~ '/node.json') | quoted }}
+        target: /nfleet-node.json
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs: ['/tmp:size=64m,mode=1777']
+    logging:
+      driver: json-file
+      options: {max-size: 5m, max-file: '3'}
+    healthcheck:
+      test: [CMD, python3, /managed/probe.py, --health]
+      interval: 60s
+      timeout: 25s
+      start_period: 3600s
+      retries: 3

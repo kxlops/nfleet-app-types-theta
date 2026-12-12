@@ -1,0 +1,20 @@
+{
+  "url": "https://explorer-api.thetatoken.org/api/stake/0x1111111111111111111111111111111111111111?types[]=eenp",
+  "response": {
+    "type": "stake",
+    "body": {
+      "holderRecords": [
+        {
+          "_id": "eenp_0x1111111111111111111111111111111111111111_0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "amount": "500000000000000000000000",
+          "holder": "0x1111111111111111111111111111111111111111",
+          "return_height": "18446744073709551615",
+          "source": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "eenp",
+          "withdrawn": false
+        }
+      ],
+      "sourceRecords": []
+    }
+  }
+}

@@ -1,0 +1,156 @@
+{
+  "status": "ok",
+  "ready": true,
+  "checks": {
+    "configuration": true,
+    "identity": true,
+    "rpc": true,
+    "synced": true,
+    "peers": true
+  },
+  "metrics": {
+    "probe_warning": "",
+    "ready_to_stake": false,
+    "stake_known": true,
+    "guardian_state": "included in finalized aggregate",
+    "guardian_summary": "0x88888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888",
+    "rpc_ready": true,
+    "guardian_staked": true,
+    "active_stake_wei": "1000000000000000000000",
+    "staked_theta": 1000.0,
+    "stake_sources": 1,
+    "guardian_stakes": [
+      {
+        "source": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "amount": "1000000000000000000000",
+        "withdrawn": false,
+        "return_height": "18446744073709551615"
+      }
+    ],
+    "withdrawn_stake_wei": "0",
+    "withdrawn_theta": 0.0,
+    "withdrawal_count": 0,
+    "next_return_height": null,
+    "staking_wallets": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "network_active_guardians": 2134,
+    "chain_status": {
+      "address": "0x8888888888888888888888888888888888888888",
+      "chain_id": "mainnet",
+      "peer_id": "12D3KooWExampleGuardianPeerId0000000000000000000001",
+      "latest_finalized_block_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "latest_finalized_block_height": "30705206",
+      "latest_finalized_block_time": "1794776703",
+      "latest_finalized_block_epoch": "37311923",
+      "current_epoch": "37311926",
+      "current_height": "30705207",
+      "current_hash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "current_time": "1794776731",
+      "syncing": false,
+      "tip_hash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "genesis_block_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "snapshot_block_height": "30698457",
+      "snapshot_block_hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "chain_id": "mainnet",
+    "syncing": false,
+    "block_height": 30705206,
+    "current_height": 30705207,
+    "finalized_block_time": "1794776703",
+    "block_age_seconds": 28,
+    "peer_count": 23,
+    "node_version": "4.1.4",
+    "vote_known": true,
+    "vote_state": "included in finalized aggregate",
+    "checkpoint_eligible": true,
+    "vote_included": true,
+    "vote_multiplier": 124,
+    "vote_evidence": {
+      "recorded_block_hash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+      "voted_block_hash": "0x5555555555555555555555555555555555555555555555555555555555555555",
+      "Gcp": "0x9999999999999999999999999999999999999999999999999999999999999999",
+      "Signature": {},
+      "guardian_index": 2,
+      "multiplier": 124
+    },
+    "voted_checkpoint_height": 30705101,
+    "checkpoint_recorded_height": 30705201,
+    "checkpoint_recorded_time": "1794776671",
+    "checkpoint_age_seconds": 60,
+    "checkpoint_observations_total": 1,
+    "checkpoint_eligible_total": 1,
+    "checkpoint_included_total": 1,
+    "last_included_checkpoint": 30705101,
+    "last_included_time": "2026-11-15T21:04:31Z",
+    "staking_wallet_accounts": {
+      "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+        "coins": {
+          "thetawei": "2500000000000000000000",
+          "tfuelwei": "12500000000000000000000"
+        },
+        "sequence": "42"
+      }
+    },
+    "staking_wallet_tfuel": 12500.0,
+    "staking_wallet_theta": 2500.0,
+    "wallet_balances_known": true,
+    "reward_split_known": true,
+    "reward_split_percent": 0,
+    "reward_split_beneficiary": "",
+    "reward_split_native": {
+      "BlockHashStakeRewardDistributionRuleSetPairs": [
+        {
+          "BlockHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+          "StakeRewardDistributionRuleSet": [
+            null
+          ]
+        }
+      ]
+    },
+    "receipt_scan_known": true,
+    "receipt_status": "current",
+    "receipt_scan_error": "",
+    "wallet_receipts_wei_total": "11620795107033639154",
+    "wallet_receipts_tfuel_total": 11.62079510703364,
+    "wallet_receipts_total": 1,
+    "last_wallet_receipt_time": "2026-11-15T21:04:31Z",
+    "last_wallet_receipt_height": 30705201,
+    "last_wallet_receipt_tfuel": 11.62079510703364,
+    "receipt_backlog_checkpoints": 0,
+    "receipt_coverage_start_height": 30705201,
+    "receipt_coverage_start_time": "2026-11-15T21:04:31Z",
+    "receipt_scanned_height": 30705201,
+    "reward_scope": "Staking wallet receipts; includes other nodes; since coverage start"
+  },
+  "events": [
+    {
+      "type": "staking_wallet_receipt",
+      "job_id": "coinbase:0x7777777777777777777777777777777777777777777777777777777777777777:1:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "occurred_at": "2026-11-15T21:04:31Z",
+      "native": {
+        "scope": "staking wallet; may include other nodes",
+        "height": "30705201",
+        "block_hash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+        "transaction_hash": "0x7777777777777777777777777777777777777777777777777777777777777777",
+        "output": {
+          "address": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "coins": {
+            "thetawei": "0",
+            "tfuelwei": "11620795107033639154"
+          }
+        }
+      }
+    }
+  ],
+  "identity": "0x8888888888888888888888888888888888888888",
+  "components": [
+    {
+      "name": "theta",
+      "label": "Theta Guardian",
+      "version": "4.1.4",
+      "latest": "4.1.4",
+      "update_available": false,
+      "source": "https://mainnet-data.thetatoken.org/binary?os=linux&name=theta"
+    }
+  ],
+  "_note": "Captured 0.1.x collector output for a staked Guardian (1,000 THETA). Addresses, peer id, BLS summary, wallet balances, block heights, output index and hashes replaced with placeholders."
+}

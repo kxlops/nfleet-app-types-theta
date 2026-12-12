@@ -1,0 +1,14 @@
+{
+  "name": {{ settings.runtime.name | quoted }},
+  "revision": {{ settings.application.revision | quoted }},
+  "image": {{ settings.runtime.image | quoted }},
+  "image_id": {{ settings.runtime.image_id | quoted }},
+  "cpus": {{ settings.resources.cpus | quoted }},
+  "cpuset": {{ settings.resources.cpuset | quoted }},
+  "memory_bytes": {{ settings.resources.memory_bytes | quoted }},
+  "pids": {{ settings.runtime.pids | quoted }},
+  "gpu": {{ settings.resources.gpu.enabled | quoted }},
+  "workers": {{ settings.application.workers | quoted }},
+  "startup_grace_seconds": {{ settings.runtime.startup_grace_seconds | quoted }}
+}
+

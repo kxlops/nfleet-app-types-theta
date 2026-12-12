@@ -1,0 +1,90 @@
+name: {{ settings.runtime.name | quoted }}
+services:
+  edgecloud:
+    image: {{ settings.runtime.image | quoted }}
+    pull_policy: never  # image.mode build: nfleet runs docker build -t <image> before compose up
+    container_name: {{ settings.runtime.name | quoted }}
+    hostname: {{ settings.runtime.name | quoted }}
+    tty: true
+    user: {{ (settings.runtime.uid|string ~ ':' ~ settings.runtime.gid|string) | quoted }}
+    entrypoint: [python3, /managed/start.py]
+    restart: unless-stopped
+    cpus: {{ settings.resources.cpus }}
+    cpuset: {{ settings.resources.cpuset | quoted }}
+    mem_limit: {{ settings.resources.memory_bytes }}
+    memswap_limit: {{ settings.resources.memory_bytes }}
+    pids_limit: {{ settings.runtime.pids }}
+    shm_size: "1g"
+    stop_signal: SIGRTMIN+3
+    # Inner budget: edgecloud-shutdown.service drains pods (<=90s), then containerd/kubelet/edgecloud
+    # stop with 30s each. The host docker.service needs TimeoutStopSec >= this value + margin (240s).
+    stop_grace_period: 180s
+    cap_add:
+      - SYS_ADMIN
+      - NET_ADMIN
+      - SYS_RESOURCE
+      - IPC_LOCK
+      - SYS_PTRACE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    security_opt:
+      - apparmor:unconfined
+      - {{ ('seccomp=' ~ settings.runtime.directory ~ '/runtime/seccomp.json') | quoted }}
+    labels:
+      org.nfleet.managed: "true"
+      org.nfleet.app_id: {{ settings.runtime.name | quoted }}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: cdi
+              device_ids:
+{% for dev in settings.resources.gpu.devices %}
+                - {{ (dev if '=' in (dev|string) else 'nvidia.com/gpu=' ~ (dev|string)) | quoted }}
+{% endfor %}
+              capabilities: [gpu]
+    environment:
+      container: docker
+      NFLEET_NODE_ID: {{ settings.runtime.name | quoted }}
+    volumes:
+{% for sub, target in [('identity', '/root'), ('machine', '/var/lib/edgecloud-experiment'), ('runtime', '/var/lib/containerd'), ('kubernetes', '/etc/kubernetes'), ('cni', '/etc/cni/net.d'), ('logs', '/var/log')] %}
+      - type: bind
+        source: {{ (settings.runtime.data_dir ~ '/' ~ sub) | quoted }}
+        target: {{ target }}
+        bind: {create_host_path: false}
+{% endfor %}
+      # kubelet needs rshared so pod volume mounts propagate back to the node
+      - type: bind
+        source: {{ (settings.runtime.data_dir ~ '/kubelet') | quoted }}
+        target: /var/lib/kubelet
+        bind: {create_host_path: false, propagation: rshared}
+      - type: bind
+        source: {{ (settings.runtime.directory ~ '/node.json') | quoted }}
+        target: /nfleet-node.json
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: {{ (settings.runtime.directory ~ '/runtime') | quoted }}
+        target: /managed
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: {{ (settings.runtime.data_dir ~ '/.nfleet/secrets/node_password') | quoted }}
+        target: /run/secrets/node_password
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs:
+      - /run:exec,size=256m,mode=0755
+      - /run/lock:size=16m,mode=0755
+      - /tmp:exec,size=512m,mode=1777
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: '5'
+    healthcheck:
+      test: [CMD, python3, /managed/probe.py, --health]
+      interval: 30s
+      timeout: 10s
+      start_period: {{ settings.runtime.startup_grace_seconds }}s
+      retries: 3

@@ -1,0 +1,104 @@
+#!/bin/sh
+# Refuses a push that would publish something private. Every commit to be pushed is unpacked and
+# checked twice, its files and its message: for private shapes (tools/public_check.py, always this
+# checkout's copy) and for the words of the maintainer's private list (scripts/leakcheck.sh). Its
+# author and committer must be the public identity.
+# A commit of the catalog branch (index.yaml and the archives, no sources) is checked the same way:
+# the archives are searched member by member.
+# A tag must be <type>-v<version>, the type's version in the tagged commit; an annotated tag's
+# tagger must be the public identity, and its message is checked like a commit's.
+# A maintainer enables it once per checkout:
+#
+#   git config nfleet.publicEmail <the no-reply address public commits are made with>
+#   make hooks
+#
+# `make hooks` installs a starter outside the working files that runs this file and refuses the
+# push when it is missing, as it is while the catalog branch is checked out. The catalog is
+# therefore pushed from a checkout of the sources: git push origin <commit>:<catalog branch>.
+#
+# The search with the private word list needs the maintainer's nfleet checkout (scripts/leakcheck.sh).
+# This file is the same in every nfleet App Type repository.
+set -eu
+
+root=$(git rev-parse --show-toplevel)
+want=$(git config nfleet.publicEmail || true)
+[ -n "$want" ] || {
+	echo "pre-push: set 'git config nfleet.publicEmail' first; nothing was pushed" >&2
+	exit 1
+}
+
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+status=0
+
+# check <folder> <what it is>: both searches over every file below the folder.
+check() {
+	(cd "$1" && python3 "$root/tools/public_check.py" >"$work/shape.out" 2>&1) || {
+		echo "pre-push: $2:" >&2
+		sed 's/^/  /' "$work/shape.out" >&2
+		status=1
+	}
+	"$root/scripts/leakcheck.sh" "$1" >"$work/leak.out" 2>&1 || {
+		echo "pre-push: $2:" >&2
+		sed 's/^/  /' "$work/leak.out" >&2
+		status=1
+	}
+}
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+	# An id of only zeros (40 or 64 of them, by the repository's hash) means "no commit".
+	case "$local_sha" in *[!0]*) ;; *) continue ;; esac # deleting a branch publishes nothing
+	case "$local_ref" in
+	refs/tags/*)
+		# A tag marks one published version of one type: <type>-v<version>, the version the
+		# type's manifest has in the tagged commit.
+		name=${local_ref#refs/tags/}
+		type=${name%-v*}
+		version=${name##*-v}
+		if ! expr "$name" : '[a-z][a-z0-9_-]*-v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$' >/dev/null; then
+			echo "pre-push: tag $name is not named <type>-v<version>" >&2
+			status=1
+		elif [ "$(git show "$local_sha^{commit}:types/$type/manifest.yaml" 2>/dev/null |
+			sed -n 's/^version: *"\{0,1\}\([^"]*\)"\{0,1\} *$/\1/p')" != "$version" ]; then
+			echo "pre-push: tag $name: types/$type/manifest.yaml in the tagged commit is not version $version" >&2
+			status=1
+		fi
+		if [ "$(git cat-file -t "$local_sha")" = tag ]; then
+			if [ "$(git cat-file tag "$local_sha" | sed -n 's/^tagger .*<\(.*\)> .*/\1/p')" != "$want" ]; then
+				echo "pre-push: tag $name: its tagger is not the public identity" >&2
+				status=1
+			fi
+			d="$work/tag-$name"
+			mkdir -p "$d"
+			git cat-file tag "$local_sha" | sed '1,/^$/d' >"$d/tag-message.txt"
+			check "$d" "tag $name, its message"
+		fi
+		;;
+	esac
+	if ! expr "$remote_sha" : '.*[^0]' >/dev/null; then
+		commits=$(git rev-list "$local_sha" --not --remotes)
+	else
+		commits=$(git rev-list "$remote_sha..$local_sha")
+	fi
+	for c in $commits; do
+		short=$(git rev-parse --short "$c")
+		if [ "$(git log -1 --format='%ae %ce' "$c")" != "$want $want" ]; then
+			echo "pre-push: commit $short: its author or committer is not the public identity" >&2
+			status=1
+		fi
+		d="$work/$c"
+		mkdir -p "$d/tree" "$d/message"
+		# Every file of the commit, through an index of its own: `git archive` would leave out
+		# what a .gitattributes marks export-ignore.
+		GIT_INDEX_FILE="$d/index" git read-tree "$c"
+		GIT_INDEX_FILE="$d/index" git --work-tree="$d/tree" checkout-index --all --prefix="$d/tree/"
+		rm -f "$d/index"
+		# The author lines are checked above against the public identity.
+		git log -1 --format='%B' "$c" >"$d/message/commit-message.txt"
+		check "$d/tree" "commit $short, its files"
+		check "$d/message" "commit $short, its message"
+	done
+done
+
+[ "$status" = 0 ] || echo "pre-push: nothing was pushed" >&2
+exit "$status"

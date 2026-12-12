@@ -1,0 +1,80 @@
+{# Native vendor launcher; nfleet owns settings and Docker owns restart policy. #}
+name: {{ settings.runtime.name | quoted }}
+services:
+  node:
+    image: {{ settings.runtime.image | quoted }}
+    pull_policy: missing
+    container_name: {{ settings.runtime.name | quoted }}
+    command: [python3, /managed/start.py]
+    user: {{ (settings.runtime.uid|string ~ ':' ~ settings.runtime.gid|string) | quoted }}
+    restart: unless-stopped
+    read_only: true
+    cpus: {{ settings.resources.cpus }}
+    cpuset: {{ settings.resources.cpuset | quoted }}
+    mem_limit: {{ settings.resources.memory_bytes }}
+    memswap_limit: {{ settings.resources.memory_bytes }}
+    pids_limit: {{ settings.runtime.pids }}
+    stop_grace_period: 15s
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    labels:
+      org.nfleet.managed: "true"
+      org.nfleet.app_id: {{ settings.runtime.name | quoted }}
+    environment:
+      HOME: /node-home
+      PYTHONDONTWRITEBYTECODE: '1'
+      GOMAXPROCS: '2'
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '2'
+      MKL_NUM_THREADS: '2'
+      NUMEXPR_NUM_THREADS: '2'
+      DO_NOT_OVERWRITE_EDGE_LAUNCHER_CONFIGS: 'true'
+      EDGELAUNCHER_CONFIG_PATH: /edgelauncher/data/mainnet
+    volumes:
+      - type: bind
+        source: {{ (settings.runtime.directory ~ '/runtime') | quoted }}
+        target: /managed
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: {{ (settings.runtime.directory ~ '/node.json') | quoted }}
+        target: /nfleet-node.json
+        read_only: true
+        bind: {create_host_path: false}
+{% for suffix, target in [('data', '/edgelauncher/data/mainnet'), ('home', '/node-home'), ('state', '/node-state'), ('image-data', '/data')] %}
+      - type: bind
+        source: {{ (settings.runtime.data_dir ~ '/' ~ suffix) | quoted }}
+        target: {{ target | quoted }}
+        bind: {create_host_path: false}
+{% endfor %}
+      - type: bind
+        source: {{ (settings.runtime.data_dir ~ '/.nfleet/secrets/node_password') | quoted }}
+        target: /run/secrets/node_password
+        read_only: true
+        bind: {create_host_path: false}
+    tmpfs: ['/tmp:size=256m,mode=1777']
+    shm_size: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: 2m
+        max-file: '2'
+    healthcheck:
+      test: [CMD, python3, /managed/probe.py, --health]
+      interval: 60s
+      timeout: 12s
+      start_period: {{ settings.runtime.startup_grace_seconds }}s
+      retries: 3
+{% if settings.resources.gpu.enabled %}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: cdi
+              device_ids:
+{% for dev in settings.resources.gpu.devices %}
+                - {{ (dev if '=' in (dev|string) else 'nvidia.com/gpu=' ~ (dev|string)) | quoted }}
+{% endfor %}
+              capabilities: [gpu]
+{% endif %}
+

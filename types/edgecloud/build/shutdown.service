@@ -1,0 +1,13 @@
+[Unit]
+Description=EdgeCloud bounded graceful shutdown (cordon, stop pods before kubelet/containerd)
+After=containerd.service kubelet.service edgecloud.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/true
+ExecStop=/usr/local/sbin/experiment-shutdown
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target

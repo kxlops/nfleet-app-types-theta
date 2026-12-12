@@ -1,0 +1,9 @@
+[Unit]
+Description=EdgeCloud container-local bounded registration recovery
+After=edgecloud.service kubelet.service containerd.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/experiment-recovery
+TimeoutStartSec=90
+UMask=0077

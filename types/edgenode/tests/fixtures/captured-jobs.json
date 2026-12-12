@@ -1,0 +1,896 @@
+{
+ "_note": "Captured edgeencoder.GetStatus and edgerenderer.GetStatus responses with recent_jobs and past_jobs; asset URLs and addresses replaced with placeholders.",
+ "edgeencoder.GetStatus": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+   "status": "ok",
+   "address": "0x2222222222222222222222222222222222222222",
+   "current_time": {},
+   "encoder_state": "available",
+   "pending_tfuel": 16.855,
+   "progress": 0,
+   "recent_jobs": [
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T22:20:14.052Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_hhqnwtfj89sdvpyihe4uenqucarh",
+     "reward_tfuelwei": "108000000000000000",
+     "finish_time": "2026-11-15T22:20:25.042Z",
+     "start_time": "2026-11-15T22:20:14.052Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T22:10:09.729Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_5v6ift389yc1jj6jjq6vd3bf9nu8",
+     "reward_tfuelwei": "105000000000000000",
+     "finish_time": "2026-11-15T22:11:24.504Z",
+     "start_time": "2026-11-15T22:10:09.729Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T22:10:09.207Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_7938svjpcsntzf55hbyedfixftnv",
+     "reward_tfuelwei": "104000000000000000",
+     "finish_time": "2026-11-15T22:10:25.147Z",
+     "start_time": "2026-11-15T22:10:09.207Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T22:00:05.205Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_jwpu1vta8d52vscaxw106kq1fuad",
+     "reward_tfuelwei": "115000000000000000",
+     "finish_time": "2026-11-15T22:01:25.141Z",
+     "start_time": "2026-11-15T22:00:05.205Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T21:49:59.599Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_qee0spdu2zry59w24c35z08yk1b9",
+     "reward_tfuelwei": "103000000000000000",
+     "finish_time": "2026-11-15T21:50:27.665Z",
+     "start_time": "2026-11-15T21:49:59.599Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T21:29:50.372Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_edpbkuafm0cisgy3dxkh0zgf6jeh",
+     "reward_tfuelwei": "107000000000000000",
+     "finish_time": "2026-11-15T21:30:27.483Z",
+     "start_time": "2026-11-15T21:29:50.372Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T20:59:35.213Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_2zpb91hqimadqbv0e3u3gqq817r8",
+     "reward_tfuelwei": "105000000000000000",
+     "finish_time": "2026-11-15T21:00:27.634Z",
+     "start_time": "2026-11-15T20:59:35.213Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T20:49:31.340Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_qzuwwb2zhht2b6uk48p2ffmh1k9f",
+     "reward_tfuelwei": "116000000000000000",
+     "finish_time": "2026-11-15T20:50:25.516Z",
+     "start_time": "2026-11-15T20:49:31.340Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T20:29:21.540Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_jg6ckve540mdggknh66bernq4258",
+     "reward_tfuelwei": "106000000000000000",
+     "finish_time": "2026-11-15T20:30:26.099Z",
+     "start_time": "2026-11-15T20:29:21.540Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T20:19:16.697Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_vcaunh42dpwetraiv0k10xfpaj8w",
+     "reward_tfuelwei": "120000000000000000",
+     "finish_time": "2026-11-15T20:20:25.528Z",
+     "start_time": "2026-11-15T20:19:16.697Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T19:59:06.949Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_y87e1gegz4iy8uwfjw6p9ge8gwc9",
+     "reward_tfuelwei": "119000000000000000",
+     "finish_time": "2026-11-15T20:00:25.137Z",
+     "start_time": "2026-11-15T19:59:06.949Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T19:59:06.403Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_n3udhr8v1thg0g35ptj04bxcxiy2",
+     "reward_tfuelwei": "113000000000000000",
+     "finish_time": "2026-11-15T19:59:25.642Z",
+     "start_time": "2026-11-15T19:59:06.403Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T19:49:01.915Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_9aiamsz8phk4q2cdejksnde838dx",
+     "reward_tfuelwei": "112000000000000000",
+     "finish_time": "2026-11-15T19:50:25.175Z",
+     "start_time": "2026-11-15T19:49:01.915Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T19:49:01.489Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_mkxji9mv6t6tsagxu4w93238xn2b",
+     "reward_tfuelwei": "120000000000000000",
+     "finish_time": "2026-11-15T19:49:25.329Z",
+     "start_time": "2026-11-15T19:49:01.489Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T19:38:57.032Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_ujy0k7bpf5qhb9gvnzg5kb1yrnm1",
+     "reward_tfuelwei": "100000000000000000",
+     "finish_time": "2026-11-15T19:40:25.372Z",
+     "start_time": "2026-11-15T19:38:57.032Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T19:28:52.069Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_b5j0g0tmd3sp9piieka6n2r7ugrm",
+     "reward_tfuelwei": "120000000000000000",
+     "finish_time": "2026-11-15T19:30:25.495Z",
+     "start_time": "2026-11-15T19:28:52.069Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T19:28:51.547Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_rihns01hb1p7w2ejs18f0chrkzhm",
+     "reward_tfuelwei": "114000000000000000",
+     "finish_time": "2026-11-15T19:29:26.013Z",
+     "start_time": "2026-11-15T19:28:51.547Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T19:18:44.179Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_y7cx5ef072m45x97rk0h2w5sv5zf",
+     "reward_tfuelwei": "102000000000000000",
+     "finish_time": "2026-11-15T19:19:27.380Z",
+     "start_time": "2026-11-15T19:18:44.179Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T08:44:04.844Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_qdgbqa9nx4r0yqaikdg7utra9zkm",
+     "reward_tfuelwei": "111000000000000000",
+     "finish_time": "2026-11-15T08:56:25.255Z",
+     "start_time": "2026-11-15T08:44:04.844Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T08:44:05.028Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_smrfxmsfaz7hb1sgwre57t2f7xcp",
+     "reward_tfuelwei": "100000000000000000",
+     "finish_time": "2026-11-15T08:46:25.135Z",
+     "start_time": "2026-11-15T08:44:05.028Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T08:34:00.053Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_nkfvwwsx9n6g6q3r9h22qujph8nh",
+     "reward_tfuelwei": "111000000000000000",
+     "finish_time": "2026-11-15T08:35:24.851Z",
+     "start_time": "2026-11-15T08:34:00.053Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T08:33:59.609Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_ebg3g190kj9cned176cuiux3fxx3",
+     "reward_tfuelwei": "100000000000000000",
+     "finish_time": "2026-11-15T08:34:25.436Z",
+     "start_time": "2026-11-15T08:33:59.609Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T08:23:55.649Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_erw1fiakcs4tyniq508gz2fu05ip",
+     "reward_tfuelwei": "106000000000000000",
+     "finish_time": "2026-11-15T08:25:24.847Z",
+     "start_time": "2026-11-15T08:23:55.649Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T08:23:55.175Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_e2zeije5ht7a273yj5u2aq9zizhh",
+     "reward_tfuelwei": "108000000000000000",
+     "finish_time": "2026-11-15T08:24:25.587Z",
+     "start_time": "2026-11-15T08:23:55.175Z"
+    },
+    {
+     "is_failed": false,
+     "failed_at": "",
+     "create_time": "2026-11-15T08:13:51.069Z",
+     "error": "",
+     "type": "encoding",
+     "id": "job_rzmtkdg6atn83psdhnw33qjwmd5f",
+     "reward_tfuelwei": "102000000000000000",
+     "finish_time": "2026-11-15T08:15:39.640Z",
+     "start_time": "2026-11-15T08:13:51.069Z"
+    }
+   ]
+  }
+ },
+ "edgerenderer.GetStatus": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+   "address": "0x2222222222222222222222222222222222222222",
+   "is_enabled": true,
+   "status": "ok",
+   "current_time": {},
+   "pending_balances": [
+    {
+     "token_name": "tfuel",
+     "chain_id": "361",
+     "amount": "2757000000000000000",
+     "token_address": null
+    }
+   ],
+   "current_jobs": [],
+   "past_jobs": [
+    {
+     "id": 63493804,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "76000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T09:52:14.110Z",
+     "assigned_at": "2026-11-16T01:38:40.915Z",
+     "finished_at": "2026-11-16T01:51:12.739Z",
+     "approved_at": null,
+     "started_at": "2026-11-16T01:38:41.036Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-16T01:51:12.739Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63492139,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "74000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T09:37:13.988Z",
+     "assigned_at": "2026-11-16T00:34:37.730Z",
+     "finished_at": "2026-11-16T00:46:09.708Z",
+     "approved_at": null,
+     "started_at": "2026-11-16T00:34:37.841Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-16T00:46:09.708Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63491527,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "78000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T09:37:13.988Z",
+     "assigned_at": "2026-11-15T23:12:30.823Z",
+     "finished_at": "2026-11-15T23:24:31.618Z",
+     "approved_at": null,
+     "started_at": "2026-11-15T23:12:30.940Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-15T23:24:31.618Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63487617,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "72000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T09:07:13.655Z",
+     "assigned_at": "2026-11-15T18:49:52.515Z",
+     "finished_at": "2026-11-15T19:01:51.301Z",
+     "approved_at": null,
+     "started_at": "2026-11-15T18:49:52.616Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-15T19:01:51.301Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63484209,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "73000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T08:37:13.321Z",
+     "assigned_at": "2026-11-15T16:11:13.876Z",
+     "finished_at": "2026-11-15T16:23:22.782Z",
+     "approved_at": null,
+     "started_at": "2026-11-15T16:11:13.982Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-15T16:23:22.782Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63483441,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "76000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T08:37:13.321Z",
+     "assigned_at": "2026-11-15T14:45:41.793Z",
+     "finished_at": "2026-11-15T14:57:49.551Z",
+     "approved_at": null,
+     "started_at": "2026-11-15T14:45:41.893Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-15T14:57:49.551Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63479708,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "78000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T08:07:12.910Z",
+     "assigned_at": "2026-11-15T12:03:20.070Z",
+     "finished_at": "2026-11-15T12:18:13.982Z",
+     "approved_at": null,
+     "started_at": "2026-11-15T12:03:20.160Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-15T12:18:13.982Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63478025,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "78000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T07:52:12.701Z",
+     "assigned_at": "2026-11-15T10:30:42.441Z",
+     "finished_at": "2026-11-15T10:42:42.909Z",
+     "approved_at": null,
+     "started_at": "2026-11-15T10:30:42.578Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-15T10:42:42.909Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63471703,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "76000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T07:07:12.159Z",
+     "assigned_at": "2026-11-15T05:40:33.830Z",
+     "finished_at": "2026-11-15T07:04:14.441Z",
+     "approved_at": null,
+     "started_at": "2026-11-15T05:40:33.941Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-15T07:04:14.441Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63468232,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "77000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T06:37:11.688Z",
+     "assigned_at": "2026-11-15T02:40:46.717Z",
+     "finished_at": "2026-11-15T02:52:29.974Z",
+     "approved_at": null,
+     "started_at": "2026-11-15T02:40:46.830Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-15T02:52:29.974Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63460199,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "79000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T05:37:09.925Z",
+     "assigned_at": "2026-11-14T18:06:34.963Z",
+     "finished_at": "2026-11-14T18:18:34.343Z",
+     "approved_at": null,
+     "started_at": "2026-11-14T18:06:35.060Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-14T18:18:34.343Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63458181,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "72000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T05:22:09.617Z",
+     "assigned_at": "2026-11-14T15:36:01.192Z",
+     "finished_at": "2026-11-14T15:47:58.835Z",
+     "approved_at": null,
+     "started_at": "2026-11-14T15:36:01.299Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-14T15:47:58.835Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63444268,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "74000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-03T03:37:05.025Z",
+     "assigned_at": "2026-11-14T10:36:48.366Z",
+     "finished_at": "2026-11-14T10:48:41.775Z",
+     "approved_at": null,
+     "started_at": "2026-11-14T10:36:48.518Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-14T10:48:41.775Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63407864,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "76000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-02T23:07:02.074Z",
+     "assigned_at": "2026-11-13T23:34:43.054Z",
+     "finished_at": "2026-11-13T23:57:10.372Z",
+     "approved_at": null,
+     "started_at": "2026-11-13T23:34:43.162Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-13T23:57:10.372Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63362285,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "72000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-02T17:21:59.715Z",
+     "assigned_at": "2026-11-13T07:56:31.625Z",
+     "finished_at": "2026-11-13T08:08:30.995Z",
+     "approved_at": null,
+     "started_at": "2026-11-13T07:56:31.714Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-13T08:08:30.995Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63361718,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "72000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-02T17:21:59.715Z",
+     "assigned_at": "2026-11-13T07:36:05.273Z",
+     "finished_at": "2026-11-13T07:48:14.270Z",
+     "approved_at": null,
+     "started_at": "2026-11-13T07:36:05.383Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-13T07:48:14.270Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63356410,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "72000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-02T16:36:59.393Z",
+     "assigned_at": "2026-11-13T06:16:17.777Z",
+     "finished_at": "2026-11-13T06:33:00.738Z",
+     "approved_at": null,
+     "started_at": "2026-11-13T06:16:17.932Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-13T06:33:00.738Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63349952,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "76000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-02T15:51:59.081Z",
+     "assigned_at": "2026-11-13T04:11:18.018Z",
+     "finished_at": "2026-11-13T04:23:08.856Z",
+     "approved_at": null,
+     "started_at": "2026-11-13T04:11:18.142Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-13T04:23:08.856Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63332105,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "74000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-02T13:36:58.201Z",
+     "assigned_at": "2026-11-12T22:13:12.107Z",
+     "finished_at": "2026-11-12T22:35:35.873Z",
+     "approved_at": null,
+     "started_at": "2026-11-12T22:13:12.221Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-12T22:35:35.873Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    },
+    {
+     "id": 63329789,
+     "assigned_to": "0x2222222222222222222222222222222222222222",
+     "reward": {
+      "amount": "76000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "is_finished": true,
+     "is_approved": true,
+     "status": "finished",
+     "info": {
+      "args_end_frame": "20",
+      "blend_file_url": "<asset URL left out>",
+      "args_start_frame": "1"
+     },
+     "created_at": "2025-08-02T13:21:58.105Z",
+     "assigned_at": "2026-11-12T21:01:40.744Z",
+     "finished_at": "2026-11-12T21:41:27.470Z",
+     "approved_at": null,
+     "started_at": "2026-11-12T21:01:40.862Z",
+     "error": null,
+     "is_failed": false,
+     "failed_at": null,
+     "status_updated_at": "2026-11-12T21:41:27.470Z",
+     "status_message": null,
+     "type": "render_blender",
+     "upload_url": null
+    }
+   ],
+   "supported_job_types": [
+    "render_blender"
+   ]
+  }
+ }
+}

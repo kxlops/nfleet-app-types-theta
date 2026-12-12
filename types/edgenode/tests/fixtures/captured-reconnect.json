@@ -1,0 +1,212 @@
+{
+  "captured": "Captured edgecore reconnect responses; third-party peer IPs replaced with public placeholder IPs.",
+  "idle_answers": {
+    "source": "edgenode-0007, 2026-11-16 02:31 UTC, no job running. The renderer's address, pending_balances, past_jobs, current_time and supported_job_types are left out.",
+    "edgeencoder.GetLocalStatus": {
+      "job_id": "",
+      "status": "success",
+      "block_status": "legitimate",
+      "progress": "100.00"
+    },
+    "edgerenderer.GetStatus": {
+      "is_enabled": true,
+      "status": "ok",
+      "current_jobs": []
+    }
+  },
+  "encoder_statuses_seen": {
+    "source": "encoder_status of every edgenode sample in telemetry.db, 2026-10-16 to 2026-11-16, with the number of samples. The empty one is a run in which the encoder gave no answer.",
+    "samples": {
+      "success": 223414,
+      "available": 88214,
+      "": 2105,
+      "transcoding": 169,
+      "error": 111,
+      "uploading": 66,
+      "downloading": 7
+    }
+  },
+  "test_node": {
+    "start": {
+      "container_started": "02:22:08",
+      "first_peer": "02:22:53",
+      "height_level_with_theta": "02:23:03",
+      "edgecore_log": [
+        "Query http://52.14.127.89:16888/rpc for initial peers",
+        "Failed to get peers: Post http://52.14.127.89:16888/rpc: dial tcp 52.14.127.89:16888: i/o timeout",
+        "Query http://34.71.142.231:16888/rpc for initial peers",
+        "Initial peers: [8.8.8.8:40011 9.9.9.9:40011 8.8.4.4:40011 ...]",
+        "[p2p] Connecting to seed and persisted peers...",
+        "[p2p] Failed to connect to seed peer 1.1.1.1:40011: dial tcp 1.1.1.1:40011: connect: connection refused",
+        "[p2p] Failed to connect to seed peer 208.67.222.222:30001: dial tcp 208.67.222.222:30001: connect: no route to host",
+        "[p2p] Successfully connected to seed peer 1.0.0.1:38085"
+      ],
+      "initial_peer_queries_per_start": 1,
+      "note": "one query that was answered; a seed that gives no answer is followed by the next"
+    },
+    "edgecore_ended_alone": {
+      "what": "SIGTERM to the edgecore process only, with the supervisor of start.py switched off in the test copy",
+      "at": "02:23:35",
+      "watched_seconds": 160,
+      "launcher_started_it_again": false,
+      "other_workers_kept_running": [
+        "edgelauncher",
+        "anycast",
+        "edgeencoder",
+        "edgerenderer"
+      ]
+    },
+    "edgecore_started_by_hand": {
+      "what": "/bin/edgecore start --config=... --password=... from docker exec, as the launcher starts it",
+      "at": "02:26:16",
+      "peers_after_seconds": {
+        "seconds": 21,
+        "peers": 7
+      },
+      "parent": "PID 1 (tini), not the launcher: the launcher does not stop it, and it is killed when the container ends"
+    },
+    "restart_from_inside": {
+      "what": "a process started by docker exec as the container's user sends SIGTERM to PID 1 two seconds after the exec ended with exit code 0",
+      "exec_exit_code": 0,
+      "container_finished": "02:28:24.366",
+      "exit_code": 0,
+      "container_started_again": "02:28:24.597",
+      "docker_restart_count_after": 1,
+      "peers_after_start": {
+        "seconds": 15,
+        "peers": 11
+      },
+      "height_level_with_theta_after_seconds": 25
+    },
+    "network_cut": {
+      "what": "the container's default route pointed at an address that does not exist for 6 minutes, then put back",
+      "cut": "02:29:47",
+      "peers_before": 21,
+      "peers_0_at": "02:35:07",
+      "restored": "02:35:48",
+      "first_peer_again": "02:36:08",
+      "peers_4_minutes_later": 22,
+      "initial_peer_queries_during_and_after": 0,
+      "note": "edgecore found its peers again by itself, by dialling the seed peers it already had. The standstill of the fleet's nodes, where it does not, was not reproduced."
+    },
+    "start_without_network": {
+      "what": "the container restarted and its routes cut 4 seconds before edgecore's first query; the network put back 150 seconds later",
+      "container_started": "02:54:07",
+      "cut": "02:54:28",
+      "first_query": "02:54:32",
+      "edgecore_log": [
+        "Query http://34.72.110.87:16888/rpc for initial peers",
+        "Failed to get peers: Post http://34.72.110.87:16888/rpc: dial tcp 34.72.110.87:16888: connect: no route to host",
+        "Query http://52.14.127.89:16888/rpc for initial peers"
+      ],
+      "queries_until_answered": 50,
+      "seconds_between_queries": 3,
+      "restored": "02:56:59",
+      "initial_peers_at": "02:57:02",
+      "first_peer": "02:57:07",
+      "note": "edgecore asked until a seed answered and then found peers by itself."
+    },
+    "automatic_restart": {
+      "what": "the type's probe.py and recover.py of 1.3.4 run once a minute as nfleet-node runs the probe, with RECOVER_AFTER_SECONDS 180, RETRY_WAIT_SECONDS (480, ...) and IN_ORDER_SECONDS 300 in the test copy; the routes cut for everything but the name server and Theta's servers",
+      "cut": "02:47:47",
+      "peers_0_at": "02:51:01",
+      "probe_decided": "02:54:01",
+      "event": {
+        "type": "core_reconnect",
+        "occurred_at": "2026-11-16T02:54:01Z",
+        "restart_reason": "restarted the node to reconnect edgecore: edgecore had no peers for 3 min (automatic, restart 1 of 5)",
+        "fields": {
+          "restart_summary": "restarted the node: edgecore had no peers for 3 min",
+          "restart_by": "automatic, restart 1 of 5"
+        },
+        "native": {
+          "attempt": 1,
+          "block_height": 36708190,
+          "blocks_behind": 51,
+          "fault": "no_peers",
+          "fault_seconds": 180,
+          "fault_since": "2026-11-16T02:51:01Z",
+          "max_attempts": 5,
+          "peer_count": 0
+        }
+      },
+      "docker_restart_count_before": 1,
+      "docker_restart_count_after": 2,
+      "status_while_waiting": "the node restarted itself once, the last time at 02:54 UTC; the next automatic restart (2 of 5) is due at 03:02 UTC",
+      "status_with_peers_back": "in order again since 02:58 UTC after one automatic restart"
+    },
+    "operator_commands": {
+      "what": "python3 /managed/recover.py <name> by docker exec with NFLEET_APP_ID, as nfleet runs an operator command; then the probe",
+      "auto-reconnect-off": {
+        "exit_code": 0,
+        "auto_reconnect_at_next_probe": "off"
+      },
+      "auto-reconnect-on": {
+        "exit_code": 0,
+        "auto_reconnect_at_next_probe": "on"
+      },
+      "reconnect": {
+        "exit_code": 0,
+        "ran_at": "03:04:20",
+        "output_first_line": "edgecore has 22 peers and is at block height 36,708,329.",
+        "container_started_again": "03:04:25",
+        "docker_restart_count_before": 2,
+        "docker_restart_count_after": 3,
+        "peers_at_next_probe_40_seconds_later": 12,
+        "event_at_next_probe": "core_reconnect, restart_by operator"
+      }
+    }
+  },
+  "live_node": {
+    "what": "live unstaked edgenode test with edgenode 1.3.4 as packed, real limits and nfleet-node probing",
+    "update": {
+      "plan": "1.3.3 -> 1.3.4, live sync",
+      "container_started_before_and_after": "2026-11-13T05:42:19Z",
+      "docker_restart_count_after": 0
+    },
+    "reconnect_through_nfleet": {
+      "command": "nfleet app command edgenode-0021 reconnect --execute",
+      "exit_code": 0,
+      "ran_at": "03:17:25",
+      "output_first_line": "edgecore has 24 peers and is at block height 30,708,433.",
+      "container_started_again": "03:17:39",
+      "sample_at_03:17:39": "degraded (the probe ran 0.15 s after the start)",
+      "sample_at_03:18:39": "ok, 12 peers",
+      "alert": "container restarts on host-a (1x): restarted the node to reconnect edgecore: edgecore had 24 peers (operator)"
+    },
+    "automatic_restart": {
+      "what": "the node's routes cut for everything but Theta's servers, as on the test node",
+      "cut": "03:21:54",
+      "height_last_moved": "03:22:37",
+      "peers_0_since": "03:27",
+      "samples_until_the_restart": "connecting, with the reason in probe_warning; no restart for 20 minutes",
+      "event": {
+        "type": "core_reconnect",
+        "occurred_at": "2026-11-16T03:42:37Z",
+        "restart_reason": "restarted the node to reconnect edgecore: edgecore's block height had not moved for 20 min (automatic, restart 1 of 5)",
+        "fields": {
+          "restart_summary": "restarted the node: edgecore's block height had not moved for 20 min",
+          "restart_by": "automatic, restart 1 of 5"
+        },
+        "native": {
+          "attempt": 1,
+          "block_height": 36708476,
+          "blocks_behind": 176,
+          "fault": "height",
+          "fault_seconds": 1200,
+          "fault_since": "2026-11-16T03:22:37Z",
+          "max_attempts": 5,
+          "peer_count": 0
+        }
+      },
+      "container_started_again": "03:42:55",
+      "sample_at_03:43:40": "connecting, 1 peer, height 0",
+      "sample_at_03:44:41": "ok, 3 peers, 0 blocks behind; reconnect_status: in order again since 03:44 UTC after one automatic restart",
+      "agent_event": "container_restart_detected, restart_count 2, last_exit_code 0",
+      "web_ui_rows": [
+        "restarted the node: edgecore's block height had not moved for 20 min | automatic, restart 1 of 5",
+        "restarted the node: edgecore had 24 peers | operator"
+      ]
+    }
+  }
+}

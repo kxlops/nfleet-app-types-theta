@@ -1,0 +1,13 @@
+[Unit]
+Description=EdgeCloud uncordon after restart (lifts the cordon experiment-shutdown placed, as soon as the node is Ready)
+After=kubelet.service
+Wants=kubelet.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/experiment-uncordon
+TimeoutStartSec=330
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

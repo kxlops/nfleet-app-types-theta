@@ -1,0 +1,122 @@
+{
+  "_note": "Captured theta.GetStatus and theta.GetStakeRewardDistributionByHeight for a holder with a configured reward split; addresses, height and block hash replaced with placeholders.",
+  "status": {
+    "latest_finalized_block_height": "30712405",
+    "latest_finalized_block_hash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+    "current_height": "30712405"
+  },
+  "params": {
+    "height": "30712405",
+    "address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "BlockHashStakeRewardDistributionRuleSetPairs": [
+        {
+          "BlockHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+          "StakeRewardDistributionRuleSet": [
+            {
+              "StakeHolder": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "Beneficiary": "0x7777777777777777777777777777777777777777",
+              "SplitBasisPoint": 1000
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "rounds": [
+    {
+      "status_height": "36712405",
+      "current_height": "36712405",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712405",
+      "current_height": "36712405",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712405",
+      "current_height": "36712405",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712405",
+      "current_height": "36712405",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712405",
+      "current_height": "36712405",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712405",
+      "current_height": "36712405",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712405",
+      "current_height": "36712405",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712406",
+      "current_height": "36712406",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712406",
+      "current_height": "36712406",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712406",
+      "current_height": "36712406",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712407",
+      "current_height": "36712408",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712407",
+      "current_height": "36712408",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712408",
+      "current_height": "36712408",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712408",
+      "current_height": "36712409",
+      "split_matches_status": true,
+      "split_matches_block": true
+    },
+    {
+      "status_height": "36712408",
+      "current_height": "36712409",
+      "split_matches_status": true,
+      "split_matches_block": true
+    }
+  ]
+}

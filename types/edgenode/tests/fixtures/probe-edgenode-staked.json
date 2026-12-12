@@ -1,0 +1,252 @@
+{
+ "_note": "The line of this version of the probe for a staked node on its first run (an empty ledger), 18 s after checkpoint 30705201 of 15 Nov 2026: the stake, the credit to the shared staking wallet and the node's vote at that checkpoint are events. The checkpoint is the captured block, whole (captured-wallet-payment.json.gz); the node is edgenode-0003, which voted at it. Set by the test: the captured stake record of edgenode-0001 with this node as holder, edgecore's and the workers' answers of other nodes with this node's address, the seven checkpoints before (the captured block 36705601 at their heights), Theta's status at the checkpoint; theta.GetAccount is not captured. Not a line of a running node: printed in tests/test_probe_lines.py.",
+ "checks": {
+  "anycast": true,
+  "chain_progress": true,
+  "chain_synced": true,
+  "core": true,
+  "core_rpc": true,
+  "encoder": true,
+  "encoder_rpc": true,
+  "launcher": true,
+  "renderer": true,
+  "renderer_rpc": true,
+  "shared_identity": true
+ },
+ "components": [
+  {
+   "checked_at": "2026-11-15T21:04:49Z",
+   "label": "Edge Node launcher",
+   "latest": "v1.4.4",
+   "name": "edgelauncher",
+   "source": "docker:thetalabsorg/edgelauncher_mainnet",
+   "update_available": true,
+   "version": "v1.4.0"
+  }
+ ],
+ "events": [
+  {
+   "fields": {
+    "payment_scope": "Shared staking wallet",
+    "payment_tfuelwei": "11620795107033639154",
+    "payment_tx": "0x7777777777777777777777777777777777777777777777777777777777777777",
+    "payment_wallet": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "id": "coinbase:0x7777777777777777777777777777777777777777777777777777777777777777:3:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "native": {
+    "block_hash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+    "coinbase_block_height": "30705200",
+    "height": "30705201",
+    "output": {
+     "address": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "coins": {
+      "tfuelwei": "11620795107033639154",
+      "thetawei": "0"
+     }
+    },
+    "output_index": "3",
+    "scope": "Shared staking wallet; may include other nodes and Guardian/validator rewards; not verified earnings from this node",
+    "source": "theta.GetBlockByHeight",
+    "timestamp": "1794776671",
+    "transaction_hash": "0x7777777777777777777777777777777777777777777777777777777777777777"
+   },
+   "occurred_at": "2026-11-15T21:04:31Z",
+   "type": "staking_wallet_receipt"
+  },
+  {
+   "fields": {
+    "vote_height": "30705201",
+    "vote_voters": "616"
+   },
+   "id": "checkpoint_vote:30705201:0x3333333333333333333333333333333333333333",
+   "native": {
+    "block_hash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+    "elite_edge_node_votes": {
+     "Address": "0x3333333333333333333333333333333333333333",
+     "Block": "0x3333333333333333333333333333333333333333333333333333333333333333",
+     "Multiply": 74,
+     "Signature": {},
+     "addresses": "616",
+     "index": "275"
+    },
+    "height": "30705201",
+    "source": "theta.GetBlockByHeight",
+    "timestamp": "1794776671"
+   },
+   "occurred_at": "2026-11-15T21:04:31Z",
+   "type": "checkpoint_vote"
+  }
+ ],
+ "identity": "0x3333333333333333333333333333333333333333",
+ "metrics": {
+  "active_jobs": 0,
+  "auto_reconnect": "on",
+  "balance_lookup": "read 21:04 UTC",
+  "block_height": 30705204,
+  "block_height_since": "2026-11-15T21:04:49Z",
+  "blocks_behind": 0,
+  "chain_id": "mainnet",
+  "checkpoint_votes_24h": 1,
+  "checkpoint_votes_total": 1,
+  "checkpoints_scanned_24h": 8,
+  "core_reported": {
+   "address": "0x3333333333333333333333333333333333333333",
+   "chain_id": "mainnet",
+   "current_height": "30705204",
+   "current_time": "1794776689",
+   "peer_id": "0x3333333333333333333333333333333333333333"
+  },
+  "core_rpc": true,
+  "eenp_staked": true,
+  "encoder_job_id": "",
+  "encoder_jobs_total": 0,
+  "encoder_local_reported": {
+   "block_status": "legitimate",
+   "job_id": "",
+   "progress": "100.00",
+   "status": "success"
+  },
+  "encoder_pending_tfuel": 16.855,
+  "encoder_pending_tfuel_as_of": null,
+  "encoder_pending_tfuel_held": "",
+  "encoder_progress": "100.00",
+  "encoder_reported": {
+   "address": "0x3333333333333333333333333333333333333333",
+   "current_time": {},
+   "encoder_state": "available",
+   "left_out": {
+    "recent_jobs": 0
+   },
+   "pending_tfuel": 16.855,
+   "progress": 0,
+   "status": "ok"
+  },
+  "encoder_rpc": true,
+  "encoder_status": "success",
+  "failed_jobs_total": 0,
+  "jobs_total": 0,
+  "last_checkpoint_vote": "2026-11-15 21:04 UTC (block 30,705,201)",
+  "last_checkpoint_vote_at": "2026-11-15T21:04:31Z",
+  "last_checkpoint_vote_height": 30705201,
+  "next_return_height": null,
+  "no_peers_since": null,
+  "node_wallet_tfuelwei": 5420000000000000000,
+  "node_wallet_thetawei": 0,
+  "peer_count": 24,
+  "pending_returns": [],
+  "pending_tfuel_as_of": null,
+  "pending_tfuel_held": "",
+  "pending_tfuelwei": 19612000000000000000,
+  "receipt_backlog_checkpoints": 0,
+  "receipt_coverage_detail": {
+   "gaps": [],
+   "wallets": {
+    "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+     "start_height": 30704501,
+     "start_time": "2026-11-15T20:00:56Z"
+    }
+   }
+  },
+  "receipt_coverage_end_time": "2026-11-15T21:04:31Z",
+  "receipt_coverage_start_time": "2026-11-15T20:00:56Z",
+  "receipt_scan_error": "",
+  "receipt_scan_known": true,
+  "receipt_scanned_height": 30705201,
+  "receipt_status": "current",
+  "reconnect_attempts": 0,
+  "reconnect_status": "",
+  "renderer_jobs_total": 0,
+  "renderer_pending_reported": [
+   {
+    "amount": "2757000000000000000",
+    "chain_id": "361",
+    "token_address": null,
+    "token_name": "tfuel"
+   }
+  ],
+  "renderer_pending_tfuel_as_of": null,
+  "renderer_pending_tfuel_held": "",
+  "renderer_pending_tfuelwei": 2757000000000000000,
+  "renderer_reported": {
+   "address": "0x3333333333333333333333333333333333333333",
+   "current_time": {},
+   "is_enabled": true,
+   "left_out": {
+    "current_jobs": 0,
+    "past_jobs": 0
+   },
+   "pending_balances": [
+    {
+     "amount": "2757000000000000000",
+     "chain_id": "361",
+     "token_address": null,
+     "token_name": "tfuel"
+    }
+   ],
+   "status": "ok",
+   "supported_job_types": [
+    "render_blender"
+   ]
+  },
+  "renderer_rpc": true,
+  "renderer_status": "ok",
+  "reward_scope": "Shared staking wallet; may include other nodes and Guardian/validator rewards; not verified earnings from this node",
+  "reward_split_basis_points": 0,
+  "reward_split_beneficiary": null,
+  "reward_split_known": true,
+  "reward_split_native": {
+   "BlockHashStakeRewardDistributionRuleSetPairs": [
+    {
+     "BlockHash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+     "StakeRewardDistributionRuleSet": [
+      null
+     ]
+    }
+   ]
+  },
+  "reward_split_percent_as_of": null,
+  "reward_split_percent_held": "",
+  "stake_known": true,
+  "stake_observed_at": "2026-11-15T21:04:49Z",
+  "stake_records": [
+   {
+    "_id": "eenp_0x3333333333333333333333333333333333333333_0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "amount": "500000000000000000000000",
+    "holder": "0x3333333333333333333333333333333333333333",
+    "return_height": "18446744073709551615",
+    "source": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "type": "eenp",
+    "withdrawn": false
+   }
+  ],
+  "stake_sources": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: 500000 TFUEL (active)",
+  "staked_tfuel_as_of": null,
+  "staked_tfuel_held": "",
+  "staked_tfuelwei": 500000000000000000000000,
+  "staking_lookup": "read 21:04 UTC",
+  "staking_status": "Elite Edge Node",
+  "staking_wallets_watched": {
+   "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+    "since": "2026-11-15T20:00:56Z",
+    "stake_tfuelwei": "500000000000000000000000",
+    "through": "2026-11-15T21:04:31Z"
+   }
+  },
+  "tfuel_balance_as_of": null,
+  "tfuel_balance_held": "",
+  "theta_balance_as_of": null,
+  "theta_balance_held": "",
+  "theta_finalized_height": 30705201,
+  "unlisted_jobs_total": 0,
+  "wallet_receipts_tfuelwei_total": 11620795107033639154,
+  "wallet_receipts_total": 1,
+  "withdrawal_count": 0,
+  "withdrawal_sources": "None",
+  "withdrawals_known": true,
+  "withdrawn_tfuel_as_of": null,
+  "withdrawn_tfuel_held": "",
+  "withdrawn_tfuelwei": 0
+ },
+ "ready": true,
+ "status": "ok"
+}

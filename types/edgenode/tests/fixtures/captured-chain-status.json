@@ -1,0 +1,25 @@
+{
+  "params": {},
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "chain_id": "mainnet",
+      "peer_id": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "latest_finalized_block_hash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "latest_finalized_block_height": "30705643",
+      "latest_finalized_block_time": "1794779716",
+      "latest_finalized_block_epoch": "37312387",
+      "current_epoch": "37312389",
+      "current_height": "30705644",
+      "current_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "current_time": "1794779734",
+      "syncing": false,
+      "tip_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "genesis_block_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "snapshot_block_height": "0",
+      "snapshot_block_hash": "0x2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  }
+}

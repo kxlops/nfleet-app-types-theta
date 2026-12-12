@@ -1,0 +1,159 @@
+# Theta Edge Node conversion profile for Desktop / Legacy nodes using the
+# edgecast/ + edgecore/mainnet/ layout (Windows, macOS, and older CLI/desktop releases).
+schema_version: 1
+profile: theta-edgecast-layout
+description: "Theta Edge Node Desktop / Legacy Layout (edgecast + edgecore/mainnet)"
+target_type: edgenode
+chain_db: fresh
+
+# Auto-detection rules: matches any archive containing edgecore/mainnet/key/encrypted/*
+match:
+  required_globs:
+    - "**/edgecore/mainnet/key/encrypted/*"
+
+# Dynamic origin metadata extraction rules
+metadata_probes:
+  config_globs:
+    - "**/edgelauncher/config.yaml"
+    - "**/edgeencoder/config.yaml"
+    - "**/config.yaml"
+  migration_globs:
+    - "**/migrations/migration_*"
+    - "**/edgecore/migration_*"
+
+# Bit-for-bit untouched file mappings (excludes edgecore/mainnet/db/** so a fresh chain is synced)
+map_files:
+  - from: "**/edgecast/key"
+    to: "data/anycast/key"
+    mode: 0600
+    optional: true
+  - from: "**/edgecast/ldb/*"
+    to_dir: "data/anycast/ldb"
+    mode: 0600
+    optional: true
+  - from: "**/edgecore/mainnet/key/encrypted/*"
+    to_dir: "data/edgecore/key/encrypted"
+    mode: 0600
+    keystore: true
+  - from: "**/edgeencoder/key/encrypted/*"
+    to_dir: "data/edgeencoder/key/encrypted"
+    mode: 0600
+    optional: true
+  - from: "**/edgerenderer/key/encrypted/*"
+    to_dir: "data/edgerenderer/key/encrypted"
+    mode: 0600
+    optional: true
+
+# Canonical Linux container configurations for the target edgenode App Type
+write_files:
+  - path: "data/edgerenderer/data/worker_state.json"
+    mode: 0644
+    content: '{"enabled":true}'
+  - path: "data/config.yaml"
+    mode: 0644
+    content: |
+      edgeCore:
+        binaryPath: /bin/edgecore
+        configPath: /edgelauncher/data/mainnet/edgecore
+        logfilePath: /edgelauncher/data/mainnet/edgecore.log
+      anycast:
+        binaryPath: /bin/anycast
+        configPath: /edgelauncher/data/mainnet/anycast
+        logfilePath: /edgelauncher/data/mainnet/anycast.log
+      edgeEncoder:
+        enabled: true
+        binaryPath: /bin/edgeencoder
+        configPath: /edgelauncher/data/mainnet/edgeencoder
+        logfilePath: /edgelauncher/data/mainnet/edgeencoder.log
+      lavita:
+        scriptPath: launch-lavita.sh
+        enabled: false
+      fedml:
+        enabled: false
+        binaryPath: launch-fedml.sh
+        accountId: '1046'
+        apiKey: '1046'
+      rpc:
+        enabled: true
+        address: 0.0.0.0
+        port: 15888
+      url:
+        edgeServiceUrl: https://theta-edge-api.thetatoken.org/edgelauncher/
+      edgeRenderer:
+        enabled: true
+        binaryPath: /bin/edgerenderer
+        configPath: /edgelauncher/data/mainnet/edgerenderer
+  - path: "data/edgecore/config.yaml"
+    mode: 0644
+    content: |
+      # Theta Edge Node privatenet configuration
+      genesis:
+        chainID: "mainnet"
+      p2p:
+        port: 40011
+        bootstrapSeeds: 34.72.110.87:16888,34.82.100.2:16888,34.71.142.231:16888,3.140.71.3:16888,52.14.127.89:16888
+        minNumPeers: 24
+        maxNumPeers: 96
+        maxInitiallyAttemptedPeers: 48
+        maxConnections: 2048
+        connectionFIFO: true
+        natMapping: false
+      rpc:
+        port: 17888
+        enabled: true
+        address: 0.0.0.0
+      log:
+        levels: "*:info"
+  - path: "data/edgeencoder/config.yaml"
+    mode: 0644
+    content: |
+      # Theta Edge Node testnet configuration
+      genesis:
+        chainID: "mainnet"
+      p2p:
+        port: 40001
+        bootstrapSeeds: 54.151.72.227:16888
+        minNumPeers: 48
+        maxNumPeers: 96
+        maxInitiallyAttemptedPeers: 64
+        maxConnections: 2048
+        connectionFIFO: true
+      rpc:
+        port: 17935
+        enabled: true
+        address: 0.0.0.0
+      log:
+        levels: "*:debug"
+      env: "production"
+      url:
+        tvaReceiverRegisterUrl: "https://rcvr.thetavideoapi.com/eenworker"
+        tvaReceiverUIInfoUrl: "https://rcvr.thetavideoapi.com/get_ui_info"
+        tvaReceiverCommitUrl: "https://rcvr.thetavideoapi.com/jobdone"
+        tvaReceiverUploadUrl: "https://rcvr.thetavideoapi.com/upload"
+        tvaReceiverDRMKeyUrl: "https://rcvr.thetavideoapi.com/key"
+        tvaDispatcherDRMKEYUrl: "https://api.thetavideoapi.com/"
+      data:
+        path: /edgelauncher/data/mainnet/edgeencoder/data
+      ffmpeg:
+        path: "/usr/bin/ffmpeg"
+      ffprobe:
+        path: "/usr/bin/ffprobe"
+      listener:
+        port: "18877"
+  - path: "data/edgerenderer/config.yaml"
+    mode: 0644
+    content: |
+      data:
+        path: /edgelauncher/data/mainnet/edgerenderer/data
+      blender:
+        path: /opt/blender
+        cyclesDevice: CPU
+      rpc:
+        enabled: true
+        address: 127.0.0.1
+        port: 17936
+      log:
+        levels: '*:info'
+      url:
+        workerAPIUrl: https://theta-edge-jobs-api.thetatoken.org
+

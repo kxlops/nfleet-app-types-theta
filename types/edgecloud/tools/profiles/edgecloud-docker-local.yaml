@@ -1,0 +1,52 @@
+schema_version: 1
+profile: edgecloud-linux-os
+name: edgecloud-linux-os
+target_type: edgecloud
+chain_db: none
+description: "Universal Linux OS / container filesystem layout for Theta EdgeCloud (root/.edgecloud, etc/kubernetes, var/lib/kubelet, etc/cni/net.d, etc/machine-id)."
+match:
+  required_globs:
+    - "**/.edgecloud/key/encrypted/*"
+keystore_candidates:
+  - "root/.edgecloud/key/encrypted/*"
+  - "identity/.edgecloud/key/encrypted/*"
+  - "data/identity/.edgecloud/key/encrypted/*"
+  - ".edgecloud/key/encrypted/*"
+  - ".local/secrets/provider-keystore.json"
+  - "secrets/provider-keystore.json"
+password_candidates:
+  - "run/secrets/node_password"
+  - ".nfleet/secrets/node_password"
+  - "data/.nfleet/secrets/node_password"
+  - ".local/secrets/provider-wallet-password"
+  - "secrets/provider-wallet-password"
+observations_candidates:
+  - "var/lib/edgecloud-experiment/observations.sqlite3"
+  - "machine/observations.sqlite3"
+  - "data/machine/observations.sqlite3"
+  - ".local/observations.sqlite3"
+  - "observations.sqlite3"
+directory_mappings:
+  "root/.edgecloud": "identity/.edgecloud"
+  ".edgecloud": "identity/.edgecloud"
+  "identity": "identity"
+  "etc/kubernetes": "kubernetes"
+  "kubernetes": "kubernetes"
+  "etc/cni/net.d": "cni"
+  "cni": "cni"
+  "var/lib/kubelet": "kubelet"
+  "kubelet": "kubelet"
+  "machine": "machine"
+map_files:
+  - from: "**/.edgecloud/key/encrypted/*"
+    to_dir: "identity/.edgecloud/key/encrypted"
+    mode: 0600
+    keystore: true
+  - from: "**/observations.sqlite3"
+    to: "machine/observations.sqlite3"
+    mode: 0600
+    optional: true
+  - from: "**/machine-id"
+    to: "machine/machine-id"
+    mode: 0644
+    optional: true

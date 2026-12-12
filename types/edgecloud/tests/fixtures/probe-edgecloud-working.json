@@ -1,0 +1,602 @@
+{
+ "_note": "The line of this version of the probe for the answers of captured-edgecloud-answers.json (a real node, 17 Oct 2026): the first run on an empty ledger, so every job and deployment Theta listed is an event. The answers are captured; Theta's public addresses answer in the shapes of docs/theta-api.md; the line is printed in tests/test_edgecloud.py.",
+ "checks": {
+  "connection_ok": true,
+  "containerd_running": true,
+  "edgecloud_service": true,
+  "gpu_detected": true,
+  "gpu_verified": true,
+  "network_test": true,
+  "node_ready": true,
+  "rpc_ready": true,
+  "systemd_running": true
+ },
+ "components": [
+  {
+   "label": "NVIDIA driver",
+   "name": "nvidia-driver",
+   "source": "node label nvidia.com/cuda.driver-version.full",
+   "version": "595.99.02"
+  },
+  {
+   "label": "CUDA runtime",
+   "name": "cuda",
+   "source": "node label nvidia.com/cuda.runtime-version.full",
+   "version": "13.2"
+  }
+ ],
+ "events": [
+  {
+   "fields": {
+    "by": "uncordon-service",
+    "cordoned_seconds": 50,
+    "seconds_after_boot": 19
+   },
+   "occurred_at": "2026-10-17T02:10:21Z",
+   "source": {
+    "at": "2026-10-17T02:10:21Z",
+    "by": "uncordon-service",
+    "cordoned_at": "2026-10-17T02:09:31Z",
+    "cordoned_seconds": 50,
+    "seconds_after_boot": 19
+   },
+   "type": "node_uncordoned_after_restart"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.271620",
+    "service": "thetalabsorg/pytorch_cuda_with_ssh:v0.0.2",
+    "status": "completed",
+    "worker": "deployments"
+   },
+   "id": "dep0000000000005@2026-10-09T05:20:24Z",
+   "occurred_at": "2026-10-09T06:56:16Z",
+   "source": {
+    "container_image": "thetalabsorg/pytorch_cuda_with_ssh:v0.0.2",
+    "end_time": "2026-10-09 06:56:16",
+    "id": "dep0000000000005",
+    "price_hr": "1700",
+    "reward_usd": "0.271620",
+    "start_time": "2026-10-09 05:20:24"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.474820",
+    "service": "thetalabsorg/pytorch_cuda_with_ssh:v0.0.2",
+    "status": "completed",
+    "worker": "deployments"
+   },
+   "id": "dep0000000000004@2026-10-12T16:32:13Z",
+   "occurred_at": "2026-10-12T19:19:48Z",
+   "source": {
+    "container_image": "thetalabsorg/pytorch_cuda_with_ssh:v0.0.2",
+    "end_time": "2026-10-12 19:19:48",
+    "id": "dep0000000000004",
+    "price_hr": "1700",
+    "reward_usd": "0.474820",
+    "start_time": "2026-10-12 16:32:13"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.136760",
+    "service": "thetalabsorg/ubuntu-sshd:latest",
+    "status": "completed",
+    "worker": "deployments"
+   },
+   "id": "dep0000000000003@2026-10-14T04:06:58Z",
+   "occurred_at": "2026-10-14T04:55:14Z",
+   "source": {
+    "container_image": "thetalabsorg/ubuntu-sshd:latest",
+    "end_time": "2026-10-14 04:55:14",
+    "id": "dep0000000000003",
+    "price_hr": "1700",
+    "reward_usd": "0.136760",
+    "start_time": "2026-10-14 04:06:58"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.050860",
+    "service": "thetalabsorg/pytorch_cuda_with_ssh:v0.0.2",
+    "status": "completed",
+    "worker": "deployments"
+   },
+   "id": "dep0000000000002@2026-10-14T17:32:45Z",
+   "occurred_at": "2026-10-14T17:50:42Z",
+   "source": {
+    "container_image": "thetalabsorg/pytorch_cuda_with_ssh:v0.0.2",
+    "end_time": "2026-10-14 17:50:42",
+    "id": "dep0000000000002",
+    "price_hr": "1700",
+    "reward_usd": "0.050860",
+    "start_time": "2026-10-14 17:32:45"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "4.911680",
+    "service": "thetalabsofficial/pytorch_cuda_with_ssh:blackwell-1.0",
+    "status": "completed",
+    "worker": "deployments"
+   },
+   "id": "dep0000000000001@2026-10-14T20:11:57Z",
+   "occurred_at": "2026-10-16T01:05:29Z",
+   "source": {
+    "container_image": "thetalabsofficial/pytorch_cuda_with_ssh:blackwell-1.0",
+    "end_time": "2026-10-16 01:05:29",
+    "id": "dep0000000000001",
+    "price_hr": "1700",
+    "reward_usd": "4.911680",
+    "start_time": "2026-10-14 20:11:57"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000012",
+   "occurred_at": "2026-10-16T23:55:34.854Z",
+   "source": {
+    "assigned_time": "2026-10-16T23:55:31.963Z",
+    "create_time": "2026-10-16T23:55:31.873Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000012",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-16T23:55:32.877Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-16T23:55:34.854Z",
+    "update_time": "2026-10-16T23:55:34.854Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000011",
+   "occurred_at": "2026-10-17T00:12:46.778Z",
+   "source": {
+    "assigned_time": "2026-10-17T00:12:43.700Z",
+    "create_time": "2026-10-17T00:12:43.650Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000011",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T00:12:44.650Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T00:12:46.778Z",
+    "update_time": "2026-10-17T00:12:46.778Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000010",
+   "occurred_at": "2026-10-17T00:29:50.316Z",
+   "source": {
+    "assigned_time": "2026-10-17T00:29:47.561Z",
+    "create_time": "2026-10-17T00:29:47.479Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000010",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T00:29:47.878Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T00:29:50.316Z",
+    "update_time": "2026-10-17T00:29:50.316Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000009",
+   "occurred_at": "2026-10-17T00:47:58.976Z",
+   "source": {
+    "assigned_time": "2026-10-17T00:47:56.566Z",
+    "create_time": "2026-10-17T00:47:56.495Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000009",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T00:47:56.942Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T00:47:58.976Z",
+    "update_time": "2026-10-17T00:47:58.976Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000008",
+   "occurred_at": "2026-10-17T01:24:21.025Z",
+   "source": {
+    "assigned_time": "2026-10-17T01:24:16.608Z",
+    "create_time": "2026-10-17T01:24:16.588Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000008",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T01:24:17.588Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T01:24:21.025Z",
+    "update_time": "2026-10-17T01:24:21.025Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000007",
+   "occurred_at": "2026-10-17T02:01:03.847Z",
+   "source": {
+    "assigned_time": "2026-10-17T02:01:00.298Z",
+    "create_time": "2026-10-17T02:01:00.184Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000007",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T02:01:00.936Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T02:01:03.847Z",
+    "update_time": "2026-10-17T02:01:03.847Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000006",
+   "occurred_at": "2026-10-17T02:37:19.985Z",
+   "source": {
+    "assigned_time": "2026-10-17T02:37:16.794Z",
+    "create_time": "2026-10-17T02:37:16.730Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000006",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T02:37:17.279Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T02:37:19.985Z",
+    "update_time": "2026-10-17T02:37:19.985Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000005",
+   "occurred_at": "2026-10-17T03:13:06.4Z",
+   "source": {
+    "assigned_time": "2026-10-17T03:13:03.305Z",
+    "create_time": "2026-10-17T03:13:03.271Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000005",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T03:13:03.579Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T03:13:06.400Z",
+    "update_time": "2026-10-17T03:13:06.400Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000004",
+   "occurred_at": "2026-10-17T03:49:24.743Z",
+   "source": {
+    "assigned_time": "2026-10-17T03:49:21.053Z",
+    "create_time": "2026-10-17T03:49:20.988Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000004",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T03:49:21.951Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T03:49:24.743Z",
+    "update_time": "2026-10-17T03:49:24.743Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000003",
+   "occurred_at": "2026-10-17T04:19:07.528Z",
+   "source": {
+    "assigned_time": "2026-10-17T04:19:04.033Z",
+    "create_time": "2026-10-17T04:19:03.978Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000003",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T04:19:05.075Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T04:19:07.528Z",
+    "update_time": "2026-10-17T04:19:07.528Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000002",
+   "occurred_at": "2026-10-17T04:54:55.679Z",
+   "source": {
+    "assigned_time": "2026-10-17T04:54:51.620Z",
+    "create_time": "2026-10-17T04:54:51.549Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000002",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T04:54:52.555Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T04:54:55.679Z",
+    "update_time": "2026-10-17T04:54:55.679Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_usd": "0.007",
+    "service": "Stable Diffusion XL Turbo",
+    "status": "completed",
+    "worker": "jobs"
+   },
+   "id": "infr_rqst_example000000000001",
+   "occurred_at": "2026-10-17T05:30:42.393Z",
+   "source": {
+    "assigned_time": "2026-10-17T05:30:38.327Z",
+    "create_time": "2026-10-17T05:30:38.269Z",
+    "error_message": null,
+    "error_time": null,
+    "id": "infr_rqst_example000000000001",
+    "node_name": "11111111111111111111111111111111",
+    "process_time": "2026-10-17T05:30:39.404Z",
+    "reward_usd": "0.007",
+    "service_alias": "stable_diffusion_xl_turbo",
+    "service_name": "Stable Diffusion XL Turbo",
+    "success_time": "2026-10-17T05:30:42.393Z",
+    "update_time": "2026-10-17T05:30:42.393Z",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "type": "job_completed"
+  }
+ ],
+ "identity": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+ "metrics": {
+  "active_jobs": 1,
+  "active_workload_pod": "ondemand/oda-sd-1",
+  "candidate_listed": true,
+  "candidate_pool_state": "listed",
+  "client_gpu_memory_total_mib": 24576,
+  "client_gpu_memory_used_mib": 7838,
+  "client_gpu_temp_c": 33,
+  "client_gpu_utilization_pct": 8,
+  "control_plane_host": "controlplane.tec-s33.onthetaedgecloud.com",
+  "control_plane_latency_ms": 184,
+  "control_plane_ok": true,
+  "controller_price_hr": 1700,
+  "controller_spec_drift": "in_sync",
+  "controller_spec_reported": {
+   "CPURequest": "7",
+   "GPUMemory": "24576",
+   "GPUModel": "NVIDIA-GeForce-RTX-3090",
+   "GPURequest": "1",
+   "MemoryRequest": "15260Mi",
+   "NodeGPUCount": 1,
+   "PriceHr": "1700",
+   "StorageRequest": "264140488704"
+  },
+  "cordoned_hours": null,
+  "cordoned_since": null,
+  "deployments_total": 5,
+  "disk_pressure": false,
+  "dns_latency_ms": 89,
+  "download_speed_mbps": 644,
+  "eenp_staked": false,
+  "evicted_pods_30m": 0,
+  "evicting_workload": "",
+  "gpu_allocatable": 1,
+  "gpu_contention": false,
+  "gpu_memory_external_mib": 636,
+  "gpu_model": "NVIDIA-GeForce-RTX-3090",
+  "gpu_mounts_stale": false,
+  "hours_since_paid_job": 0.5,
+  "jobs_total": 12,
+  "k8s_cpu_allocatable": 7,
+  "k8s_host_gpu_reason": "visible_compute_clear",
+  "k8s_host_gpu_state": "clear",
+  "k8s_memory_allocatable_gib": 14.90234375,
+  "k8s_node_reported": {
+   "allocatable": {
+    "cpu": "7",
+    "ephemeral_storage": "246Gi",
+    "gpu": "1",
+    "memory": "15260Mi"
+   },
+   "capacity": {
+    "cpu": "48",
+    "ephemeral_storage": "1921724608Ki",
+    "gpu": "1",
+    "memory": "65721404Ki"
+   },
+   "labels": {
+    "nvidia.com/cuda.driver-version.full": "595.99.02",
+    "nvidia.com/cuda.runtime-version.full": "13.2",
+    "nvidia.com/gpu.family": "ampere",
+    "nvidia.com/gpu.product": "NVIDIA-GeForce-RTX-3090",
+    "onthetaedgecloud.com/country": "United_States",
+    "onthetaedgecloud.com/download-speed-mbps": "644",
+    "onthetaedgecloud.com/host-gpu-reason": "visible_compute_clear",
+    "onthetaedgecloud.com/host-gpu-state": "clear",
+    "onthetaedgecloud.com/price-hr": "1300",
+    "onthetaedgecloud.com/province": "Texas",
+    "onthetaedgecloud.com/shard": "33",
+    "onthetaedgecloud.com/upload-speed-mbps": "154"
+   },
+   "pressure": [],
+   "taints": []
+  },
+  "k8s_storage_allocatable_gib": 246,
+  "last_eviction_at": null,
+  "last_eviction_reason": "",
+  "last_paid_job_at": "2026-10-17T05:30:42.393Z",
+  "last_restart_uncordon_at": "2026-10-17T02:10:21Z",
+  "latest_service": "Stable Diffusion XL Turbo",
+  "machine_id": "11111111111111111111111111111111",
+  "monitor_alerts": "none",
+  "node_location": "United States / Texas",
+  "node_pressure": "none",
+  "node_ready": true,
+  "node_taints": "none",
+  "node_under_pressure": false,
+  "ondemand_pod_crashloop": false,
+  "ondemand_pod_last_error": "",
+  "ondemand_pod_restarts": 0,
+  "pending_as_of": null,
+  "pending_deployments_usd": 7.729165,
+  "pending_jobs_usd": 6.72,
+  "pending_reported": {
+   "body": {
+    "machine_id": "11111111111111111111111111111111",
+    "pending_deployments_usd": "7.729165",
+    "pending_jobs_usd": "6.72",
+    "pending_usd": "14.449165",
+    "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "status": "success"
+  },
+  "pending_usd": 14.449165,
+  "pod_eviction_churn": false,
+  "price_hr": 1700,
+  "price_warning": "",
+  "probe_duration_ms": 0,
+  "probe_source": "live_rpc",
+  "recorded_total_usd": 5.92974,
+  "recovery_budget_used": 0,
+  "recovery_reason": "active_workload",
+  "restart_cordon_seconds": 50,
+  "rpc_latency_ms": 0,
+  "rpc_ready": true,
+  "schedulable": true,
+  "shard": "s33",
+  "status_reported": {
+   "connection_status": "complete",
+   "current_month_deployments_reward": "7.72917",
+   "current_month_jobs_reward": "6.72",
+   "current_month_total_reward": "14.44917",
+   "gpu_detected": "complete",
+   "gpu_verified": "complete",
+   "machine_id": "11111111111111111111111111111111",
+   "network_test": "complete",
+   "price_hr": "1700",
+   "wallet_address": "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  },
+  "store_warning": "",
+  "upload_speed_mbps": 154,
+  "uptime_seconds": 600,
+  "wallet_account_reported": {
+   "coins": {
+    "tfuelwei": "2330550935528617701293",
+    "thetawei": "0"
+   },
+   "last_updated_block_height": "13180762",
+   "reserved_funds": [],
+   "sequence": "0"
+  },
+  "wallet_as_of": null,
+  "wallet_tfuelwei": 2330550935528617701293,
+  "wallet_thetawei": 0,
+  "work_starved": false
+ },
+ "ready": true,
+ "status": "ok"
+}

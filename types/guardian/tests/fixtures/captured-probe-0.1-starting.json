@@ -1,0 +1,22 @@
+{
+  "status": "starting",
+  "ready": false,
+  "checks": {
+    "configuration": true,
+    "identity": true,
+    "rpc": false,
+    "synced": false,
+    "peers": false
+  },
+  "metrics": {
+    "probe_warning": "",
+    "ready_to_stake": false,
+    "stake_known": false,
+    "guardian_state": "starting ledger",
+    "guardian_summary": "",
+    "rpc_ready": false
+  },
+  "events": [],
+  "identity": "0x8888888888888888888888888888888888888888",
+  "_note": "Captured from Theta 4.1.4 during initial snapshot validation before RPC starts. Node identity replaced with a placeholder."
+}

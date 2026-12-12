@@ -1,0 +1,43 @@
+# Constraints only; every value lives in manifest.yaml defaults.
+$schema: "https://json-schema.org/draft/2020-12/schema"
+title: EdgeCloud Settings
+type: object
+additionalProperties: false
+required: [resources, runtime, application]
+properties:
+  resources:
+    type: object
+    additionalProperties: false
+    required: [cpus, memory_bytes, cpuset, gpu, ports]
+    properties:
+      cpus: {type: number, minimum: 1.0, maximum: 128}
+      memory_bytes: {type: integer, minimum: 4294967296}  # systemd + containerd + kubelet + EdgeCloud need 4 GiB
+      cpuset: {type: string, pattern: '^$|^[0-9]+([,-][0-9]+)*$'}
+      gpu:
+        type: object
+        additionalProperties: false
+        required: [enabled, devices, price]
+        properties:
+          enabled: {const: true}  # a GPU-less EdgeCloud node can never become ready
+          devices: {type: array, items: {type: string, minLength: 1}}
+          price: {type: [number, 'null'], minimum: 0.0001, maximum: 1000}
+      ports: {type: array, maxItems: 0}  # nothing is published; Kilo reaches the control plane outbound
+  runtime:
+    type: object
+    additionalProperties: false
+    required: [image, uid, gid, data_dir, pids, startup_grace_seconds]
+    properties:
+      image: {type: [string, 'null']}
+      uid: {const: 0}  # systemd is PID 1
+      gid: {const: 0}
+      data_dir: {type: [string, 'null']}
+      pids: {type: integer, minimum: 512, maximum: 65536}
+      startup_grace_seconds: {type: integer, minimum: 60}
+  application:
+    type: object
+    additionalProperties: false
+    required: [dns_fallbacks, ephemeral_storage_gib, auto_onboard]
+    properties:
+      dns_fallbacks: {type: string}
+      ephemeral_storage_gib: {type: integer, minimum: 20, maximum: 4096}
+      auto_onboard: {type: boolean}

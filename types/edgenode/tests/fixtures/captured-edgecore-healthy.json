@@ -1,0 +1,88 @@
+{
+  "captured": "Captured edgecore RPC responses from a healthy Edge Node; addresses and heights replaced with placeholders.",
+  "edgecore.GetStatus": {
+    "request": {
+      "url": "http://127.0.0.1:17888/rpc",
+      "params": []
+    },
+    "response": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "result": {
+        "address": "0x1111111111111111111111111111111111111111",
+        "chain_id": "mainnet",
+        "current_height": "30707314",
+        "current_time": "1794790981",
+        "peer_id": "0x1111111111111111111111111111111111111111"
+      }
+    }
+  },
+  "edgecore.GetPeers": {
+    "request": {
+      "url": "http://127.0.0.1:17888/rpc",
+      "params": []
+    },
+    "response": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "result": {
+        "peers": [
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        ]
+      }
+    }
+  },
+  "theta.GetStatus": {
+    "request": {
+      "url": "https://theta-bridge-wallet-partner.thetatoken.org/rpc",
+      "params": [
+        {}
+      ]
+    },
+    "response": {
+      "id": 1,
+      "jsonrpc": "2.0",
+      "result": {
+        "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "chain_id": "mainnet",
+        "current_epoch": "37314133",
+        "current_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "current_height": "30707314",
+        "current_time": "1794790981",
+        "genesis_block_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "latest_finalized_block_epoch": "37314131",
+        "latest_finalized_block_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "latest_finalized_block_height": "30707314",
+        "latest_finalized_block_time": "1794790956",
+        "peer_id": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "snapshot_block_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+        "snapshot_block_height": "0",
+        "syncing": false,
+        "tip_hash": "0x2222222222222222222222222222222222222222222222222222222222222222"
+      }
+    }
+  }
+}

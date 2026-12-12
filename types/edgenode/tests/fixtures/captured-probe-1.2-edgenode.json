@@ -1,0 +1,42 @@
+{
+  "_note": "Captured version 1.2 probe line, sanitized for publication; node identity and height replaced with placeholders.",
+  "checks": {
+    "anycast": true,
+    "core": true,
+    "core_rpc": true,
+    "encoder": true,
+    "encoder_rpc": true,
+    "launcher": true,
+    "renderer": true,
+    "renderer_rpc": true,
+    "shared_identity": true
+  },
+  "events": [],
+  "metrics": {
+    "active_jobs": 0,
+    "block_height": 30582325,
+    "chain_id": "mainnet",
+    "core_rpc": true,
+    "eenp_staked": false,
+    "encoder_job_id": "",
+    "encoder_jobs_total": 90,
+    "encoder_pending_tfuel": 2.816,
+    "encoder_progress": "0.00",
+    "encoder_rpc": true,
+    "encoder_status": "available",
+    "failed_jobs_total": 0,
+    "jobs_total": 183,
+    "peer_count": 24,
+    "pending_tfuel": 7.478,
+    "renderer_jobs_total": 93,
+    "renderer_pending_tfuel": 4.662,
+    "renderer_rpc": true,
+    "renderer_status": "ok",
+    "tfuel_balance": 6.211,
+    "theta_balance": 0
+  },
+  "ok": true,
+  "ready": true,
+  "status": "ok",
+  "identity": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+}

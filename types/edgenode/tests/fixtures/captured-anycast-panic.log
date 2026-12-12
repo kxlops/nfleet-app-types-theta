@@ -1,0 +1,30 @@
+[2026-11-19 03:04:21]  INFO [launcher] Stopping the edgecore process...
+[2026-11-19 03:04:21]  INFO [launcher] Stopping the anycast process...
+stopped launch-lavita.sh.
+[2026-11-19 03:04:21]  INFO [launcher] anycast started.
+[2026-11-19 03:04:21]  INFO [launcher] Setup wallet...
+Error reading onfig file: Config File "config" Not Found in "[/edgelauncher/data/mainnet/anycast]", using default settings
+//  Version:		0.1
+//  Commit:		0123456789abcdef0123456789abcdef01234567
+//  Compiled at:	Tue May 18 06:13:09 UTC 2021
+2026/11/19 03:04:21 leveldb: manifest corrupted (field 'comparer'): missing [file=MANIFEST-000050]
+panic: leveldb: manifest corrupted (field 'comparer'): missing [file=MANIFEST-000050]
+
+goroutine 1 [running]:
+log.Panic(0xc0005bfd28, 0x1, 0x1)
+	/usr/local/go/src/log/log.go:354 +0xae
+github.com/thetatoken/anycast/cmd/anycast/cmd.runStart(0x2047880, 0xc00043d470, 0x0, 0x1)
+	/src/go/src/github.com/thetatoken/anycast/cmd/anycast/cmd/start.go:51 +0x1ce
+github.com/spf13/cobra.(*Command).execute(0x2047880, 0xc00043d440, 0x1, 0x1, 0x2047880, 0xc00043d440)
+	/src/go/pkg/mod/github.com/spf13/cobra@v0.0.5/command.go:830 +0x2c2
+github.com/spf13/cobra.(*Command).ExecuteC(0x2047600, 0xc000052740, 0x489dc5, 0xc000000180)
+	/src/go/pkg/mod/github.com/spf13/cobra@v0.0.5/command.go:914 +0x30b
+github.com/spf13/cobra.(*Command).Execute(...)
+	/src/go/pkg/mod/github.com/spf13/cobra@v0.0.5/command.go:864
+github.com/thetatoken/anycast/cmd/anycast/cmd.Execute()
+	/src/go/src/github.com/thetatoken/anycast/cmd/anycast/cmd/root.go:52 +0x31
+main.main()
+	/src/go/src/github.com/thetatoken/anycast/cmd/anycast/main.go:6 +0x25
+[2026-11-19 03:04:21] ERROR [launcher] Failed to execute command: /bin/anycast start --config=/edgelauncher/data/mainnet/anycast, err: exit status 2
+[2026-11-19 03:04:22]  WARN [launcher] client.Call res: <nil>, error: Post "http://127.0.0.1:7935/rpc": dial tcp 127.0.0.1:7935: connect: connection refused
+[2026-11-19 03:04:23]  WARN [launcher] client.Call res: <nil>, error: Post "http://127.0.0.1:7935/rpc": dial tcp 127.0.0.1:7935: connect: connection refused

@@ -1,0 +1,39 @@
+{
+  "_note": "Captured edgeencoder.GetStatus and edgerenderer.GetStatus responses with job lists omitted; node address replaced with a placeholder.",
+  "edgeencoder.GetStatus": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "status": "ok",
+      "address": "0x2222222222222222222222222222222222222222",
+      "current_time": {},
+      "encoder_state": "available",
+      "pending_tfuel": 16.855,
+      "progress": 0,
+      "recent_jobs": "<25 jobs left out>"
+    }
+  },
+  "edgerenderer.GetStatus": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "address": "0x2222222222222222222222222222222222222222",
+      "is_enabled": true,
+      "status": "ok",
+      "current_time": {},
+      "pending_balances": [
+        {
+          "token_name": "tfuel",
+          "chain_id": "361",
+          "amount": "2757000000000000000",
+          "token_address": null
+        }
+      ],
+      "current_jobs": [],
+      "past_jobs": "<20 jobs left out>",
+      "supported_job_types": [
+        "render_blender"
+      ]
+    }
+  }
+}

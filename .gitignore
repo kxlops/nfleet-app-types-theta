@@ -1,0 +1,9 @@
+# Packed archives + index.yaml (make dist): published to GitHub Pages, never committed here
+/dist/
+__pycache__/
+*.pyc
+# nfleet writes this provenance file into installed copies, never into sources
+.nfleet-source.json
+# Signing keys never live here: the catalog's key pair is kept outside every repository
+minisign.pub
+*.key

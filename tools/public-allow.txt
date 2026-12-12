@@ -1,0 +1,58 @@
+# Values of a private shape that are public by nature, one per line:
+# <path glob><TAB><exact text><TAB># the reason
+# tools/public_check.py reads this list.
+
+# Theta mainnet public payout sender (encoder sends) and renderer payout contract
+types/edgenode/runtime/payouts.py	0x07a9591ef45321128b063da36460765bd87f5fd6	# Theta mainnet encoder payout sender address
+types/edgenode/runtime/payouts.py	0x6497c326dee33d72221d7678c57872a01476b6ad	# Theta mainnet renderer payout contract address
+types/edgenode/tests/fixtures/captured-payout-block-send.json	0x07a9591ef45321128b063da36460765bd87f5fd6	# Theta mainnet encoder payout sender address
+types/edgenode/tests/fixtures/captured-explorer-accounttx.json	0x07a9591ef45321128b063da36460765bd87f5fd6	# Theta mainnet encoder payout sender address
+types/edgenode/tests/fixtures/captured-payout-block-call.json	0x6497c326dee33d72221d7678c57872a01476b6ad	# Theta mainnet renderer payout contract address
+docs/edgenode-payouts-ledger.md	0x07a9591ef45321128b063da36460765bd87f5fd6	# Theta mainnet encoder payout sender address
+docs/edgenode-payouts-ledger.md	0x6497c326dee33d72221d7678c57872a01476b6ad	# Theta mainnet renderer payout contract address
+docs/theta-api.md	0x07a9591ef45321128b063da36460765bd87f5fd6	# Theta mainnet encoder payout sender address
+
+# Official Theta mainnet P2P seed and bootstrap RPC IPv4 addresses (published by Theta Labs)
+types/edgenode/*	18.217.234.19	# Theta mainnet P2P seed (AWS)
+types/edgenode/*	3.16.9.73	# Theta mainnet P2P seed (AWS)
+types/edgenode/*	3.20.109.241	# Theta mainnet P2P seed (AWS)
+types/edgenode/*	18.223.165.134	# Theta mainnet P2P seed (AWS)
+types/edgenode/*	35.184.232.41	# Theta mainnet P2P seed (GCP)
+types/edgenode/*	35.230.172.8	# Theta mainnet P2P seed (GCP)
+types/edgenode/*	34.72.110.87	# Theta mainnet bootstrap RPC seed (GCP)
+types/edgenode/*	34.82.100.2	# Theta mainnet bootstrap RPC seed (GCP)
+types/edgenode/*	34.71.142.231	# Theta mainnet bootstrap RPC seed (GCP)
+types/edgenode/*	3.140.71.3	# Theta mainnet bootstrap RPC seed (AWS)
+types/edgenode/*	52.14.127.89	# Theta mainnet bootstrap RPC seed (AWS)
+types/edgenode/*	54.151.72.227	# Theta mainnet seed (AWS)
+docs/theta-api.md	34.71.142.231	# Theta mainnet bootstrap RPC seed (GCP)
+docs/theta-api.md	52.14.127.89	# Theta mainnet bootstrap RPC seed (AWS)
+types/guardian/runtime/guardian.yaml	18.217.234.19	# Theta mainnet Guardian P2P seed (AWS)
+types/guardian/runtime/guardian.yaml	3.16.9.73	# Theta mainnet Guardian P2P seed (AWS)
+types/guardian/runtime/guardian.yaml	3.20.109.241	# Theta mainnet Guardian P2P seed (AWS)
+types/guardian/runtime/guardian.yaml	18.223.165.134	# Theta mainnet Guardian P2P seed (AWS)
+types/guardian/runtime/guardian.yaml	35.184.232.41	# Theta mainnet Guardian P2P seed (GCP)
+types/guardian/runtime/guardian.yaml	35.230.172.8	# Theta mainnet Guardian P2P seed (GCP)
+types/guardian/runtime/guardian.yaml	34.83.204.5	# Theta mainnet Guardian P2P seed (GCP)
+
+# Official Theta release identifiers (public upstream git commit, S3 ETag, APT deb build hash)
+types/edgecloud/Dockerfile	6f63676cfaa76f2a6651254b2384141a	# Official Theta EdgeCloud 0.1.30 .deb APT package hash
+types/guardian/*	f60ce0c87b92672986ba5dc7e22d3a61066feae6	# Official Theta Guardian 4.1.4 upstream git commit hash
+types/guardian/*	cc41ee04393748f97d4bb45e7bfc4165	# Official Theta Guardian 4.1.4 Linux binary S3 ETag
+docs/guardian-api.md	f60ce0c87b92672986ba5dc7e22d3a61066feae6	# Official Theta Guardian 4.1.4 upstream git commit hash
+
+# Public DNS anycast resolvers (used in container DNS config and global-IP test vectors)
+types/edgecloud/*	1.1.1.1	# Cloudflare public DNS resolver
+types/edgecloud/*	8.8.8.8	# Google public DNS resolver
+types/edgenode/tests/*	1.1.1.1	# Cloudflare public DNS resolver (synthetic global peer IP test vector)
+types/edgenode/tests/*	1.0.0.1	# Cloudflare public DNS resolver (synthetic global peer IP test vector)
+types/edgenode/tests/*	8.8.8.8	# Google public DNS resolver (synthetic global peer IP test vector)
+types/edgenode/tests/*	8.8.4.4	# Google public DNS resolver (synthetic global peer IP test vector)
+types/edgenode/tests/*	9.9.9.9	# Quad9 public DNS resolver (synthetic global peer IP test vector)
+types/edgenode/tests/*	208.67.222.222	# OpenDNS public DNS resolver (synthetic global peer IP test vector)
+types/edgenode/tests/*	208.67.220.220	# OpenDNS public DNS resolver (synthetic global peer IP test vector)
+
+# Synthetic RFC 1918 private-IP rejection test vectors in recover.py unit tests
+types/edgenode/tests/test_recover.py	10.0.0.1	# Synthetic RFC 1918 address testing private-IP exclusion
+types/edgenode/tests/test_recover.py	10.0.0.14	# Synthetic RFC 1918 address testing private-IP exclusion
+types/edgenode/tests/test_recover.py	192.168.1.5	# Synthetic RFC 1918 address testing private-IP exclusion

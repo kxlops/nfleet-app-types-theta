@@ -1,0 +1,198 @@
+# Theta mainnet Guardian Node. Written for App Type Standard v2 (schema_version: 2).
+schema_version: 2
+type_code: guardian
+version: "0.3.1"
+# The oldest nfleet that loads this type; the catalog lists it as min_nfleet, and an older nfleet
+# skips this version.
+requires_nfleet: "0.2.0"
+display_name: Theta Guardian Node
+description: "Theta mainnet Guardian: stake, checkpoint votes, node health and the credits to its staking wallet."
+platform: linux/amd64
+runtime_config_template: node.json.j2
+identity_key: {source: identity, format: hex_6_2}
+deployment:
+  runtime_files: [start.py, probe.py, guardian_telemetry.py, guardian.yaml]
+  start_files: [start.py, guardian.yaml]
+  data_directories: [data, state, tmp]
+  secret_files: [node_password]
+  image:
+    mode: build
+    dockerfile: Dockerfile
+    files: [Dockerfile]
+backup:
+  stop_container: false
+  auto_backup_on_deploy: true
+  ready_checks: [identity]
+  ready_timeout_seconds: 120
+  include_paths: [data/key, data/config.yaml, state, .nfleet]
+  required_files: [data/config.yaml, state/identity.json]
+  key_checks:
+    - format: ethereum-v3
+      path: data/key/encrypted/*
+      password: .nfleet/secrets/node_password
+      identity: true
+admission:
+  minimum_free_bytes: 85899345920  # 80 GiB headroom for snapshot, chain state, image and growth.
+supported_overrides:
+  - resources.cpus
+  - resources.memory_bytes
+  - resources.cpuset
+  - runtime.uid
+  - runtime.gid
+  - runtime.data_dir
+  - runtime.pids
+defaults:
+  resources:
+    cpus: 4
+    memory_bytes: 17179869184
+    cpuset: ''
+    gpu: {enabled: false, devices: []}
+    ports: []
+  runtime:
+    image: nfleet-build/guardian
+    uid: 1000
+    gid: 1000
+    data_dir: null
+    pids: 512
+  application:
+    snapshot_endpoint: https://mainnet-data.thetatoken.org/snapshot
+# No type schedule override: inherit host/app scheduling, including throttle, pause and none.
+operator_commands:
+  staking-summary:
+    description: Show the public Guardian holder summary to paste into the Theta Wallet.
+    cmd: [python3, /managed/probe.py, --summary]
+telemetry:
+  probe_cmd: [python3, /managed/probe.py]
+  readiness:
+    startup_grace_seconds: 3600
+    starting_checks: [identity, rpc]
+    connecting_checks: [synced, peers]
+    degraded_when:
+      block_age_seconds: {min: 301}
+  # The identity is the Guardian's holder address: the signing key of this node. The wallets that
+  # stake to it are other addresses (the account below).
+  identity: {label: Guardian holder, link: "https://explorer.thetatoken.org/account/{value}"}
+  # Every value is sent as the node's RPC reports it. An amount comes from Theta in wei and is
+  # sent as that whole number: scale: 18 says where the decimal point goes. A time is sent as
+  # RFC 3339 in UTC.
+  metrics:
+    # The node.
+    - name: guardian_state
+      label: Guardian state
+      description: "The node in one word. In order: Active (staked, and its vote is in the latest checkpoint), Awaiting vote (staked and eligible, vote not in the latest checkpoint), Awaiting checkpoint (staked, not yet eligible at that checkpoint), staked (the vote could not be read), ready to stake. Marked: a startup phase, syncing, disconnected, stake unknown, RPC unavailable"
+      nature: state
+      form: text
+      expected: [Active, Awaiting vote, Awaiting checkpoint, staked, ready to stake]
+    - {name: ready_to_stake, label: Ready to stake, description: "Yes while the node is synced, connected and has no active stake: the holder summary can be staked to", nature: state}
+    - {name: rpc_ready, label: Local RPC, description: The node's RPC inside the container answered, nature: state, expected: true}
+    - {name: guardian_summary, label: Staking summary, description: "The public holder summary (address, BLS key, proof and signature) to paste into the Theta Wallet's Guardian Node staking form", nature: fact}
+    - {name: node_version, label: Theta version, description: The version the node reports (theta.GetVersion), nature: fact}
+
+    # The chain, as theta.GetStatus reports it.
+    - {name: syncing, label: Synchronizing, description: The node is still catching up with the chain, nature: state, expected: false, section: chain}
+    - {name: block_height, label: Finalized block, description: Height of the latest finalized block, nature: reading, across: highest, section: chain}
+    - {name: current_height, label: Current height, description: Height of the node's current block, nature: reading, section: chain}
+    - {name: finalized_block_time, label: Finalized block time, description: Time of the latest finalized block, nature: reading, form: time, section: chain}
+    - {name: block_age_seconds, label: Finalized block age, description: "Seconds between the latest finalized block and the probe's run; the app is degraded above 300", nature: reading, unit: s, across: highest, section: chain}
+    - {name: peer_count, label: Peers, description: Peers the node is connected to (theta.GetPeers), nature: reading, word: peers, across: lowest, section: chain}
+    - {name: network_active_guardians, label: Guardians in the network, description: Holders with active stake in the finalized Guardian pool, nature: reading, word: guardians, section: chain}
+    - {name: chain_id, label: Chain, nature: fact, section: chain}
+    - {name: chain_status, label: Chain status as reported, description: "theta.GetStatus, unchanged", form: payload, section: chain}
+
+    # The stake, from the finalized Guardian pool (theta.GetGcpByHeight).
+    - {name: stake_known, label: Stake read, description: "The node's stake records were read from the finalized pool; when not, the stake is unknown, never 0", nature: state, expected: true, section: staking}
+    - {name: guardian_staked, label: Has active stake, nature: state, section: staking}
+    - {name: stake_thetawei, label: Active delegated stake, description: "Stake to this holder that is not withdrawn, added over its records", nature: reading, word: THETA, decimals: 2, scale: 18, across: sum, section: staking}
+    - {name: stake_sources, label: Staking wallets, description: Wallets with active stake to this holder, nature: reading, section: staking}
+    - {name: withdrawn_thetawei, label: Stake awaiting return, description: "Withdrawn stake the chain has not returned yet, added over its records", nature: reading, word: THETA, decimals: 2, scale: 18, section: staking}
+    - {name: withdrawal_count, label: Stake withdrawals, description: Withdrawn stake records awaiting return, nature: reading, section: staking}
+    - {name: next_return_height, label: Next stake return at block, description: The lowest return height among the withdrawn records, nature: reading, section: staking}
+    - {name: staking_wallet, label: Staking wallet, description: "The wallet that stakes to this holder, when there is one; with several, see the staking wallet accounts", nature: fact, link: "https://explorer.thetatoken.org/account/{value}", section: staking}
+    - {name: reward_split_known, label: Reward split read, nature: state, section: staking}
+    - {name: reward_split_basis_points, label: Operator reward split, description: "The holder's reward split rule in the finalized block (SplitBasisPoint); 0 without a rule", nature: reading, unit: "%", decimals: 2, scale: 2, section: staking}
+    - {name: reward_split_beneficiary, label: Reward split beneficiary, description: "The address the split is paid to; empty without a rule", nature: fact, link: "https://explorer.thetatoken.org/account/{value}", section: staking}
+    - {name: guardian_stakes, label: Stake records as reported, description: "This holder's stake records from the finalized pool, unchanged: source wallet, amount in wei, withdrawn, return height", form: payload, section: staking}
+    - {name: reward_split_native, label: Reward split rule as reported, description: "theta.GetStakeRewardDistributionByHeight for this holder, unchanged", form: payload, section: staking}
+
+    # Checkpoint votes: the latest finalized checkpoint and the vote it records.
+    - {name: vote_state, label: Checkpoint vote, description: "Confirmed: this holder's signature is in the finalized aggregate. Pending: it was not yet eligible at that checkpoint. Marked: Unconfirmed (eligible, not in the aggregate) and Unknown (not read)", nature: state, form: text, expected: [Confirmed, Pending], section: participation}
+    - {name: vote_known, label: Checkpoint read, nature: state, section: participation}
+    - {name: checkpoint_eligible, label: Eligible at the voted checkpoint, nature: state, section: participation}
+    - {name: vote_included, label: Vote confirmed, nature: state, section: participation}
+    - {name: voted_checkpoint_height, label: Latest checkpoint, description: Height of the block the latest aggregate votes on, nature: reading, across: highest, section: participation}
+    - {name: checkpoint_recorded_height, label: Aggregate recorded at block, nature: reading, section: participation}
+    - {name: checkpoint_recorded_time, label: Aggregate recorded at, description: Time of the block that records the aggregate, nature: reading, form: time, section: participation}
+    - {name: checkpoint_age_seconds, label: Age of the aggregate, nature: reading, unit: s, section: participation}
+    - {name: vote_multiplier, label: Signature multiplier, description: "How often this holder's signature is in the aggregate; not a count of votes or of work", nature: reading, section: participation}
+    - {name: checkpoint_observations_total, label: Checkpoints observed, description: "Different voted checkpoints this app has sampled since it began; not every checkpoint of the chain", nature: total, word: checkpoints, section: participation}
+    - {name: checkpoint_eligible_total, label: Checkpoints eligible, description: Observed checkpoints at which this holder was eligible, nature: total, word: checkpoints, section: participation}
+    - {name: checkpoint_included_total, label: Checkpoints with a confirmed vote, description: Observed checkpoints whose aggregate has this holder's signature, nature: total, word: checkpoints, section: participation}
+    - {name: last_included_checkpoint, label: Last confirmed checkpoint, nature: reading, section: participation}
+    - {name: last_included_time, label: Last confirmed vote, description: Time of the block that recorded the last aggregate with this holder's signature, nature: reading, form: time, across: highest, section: participation}
+    - {name: vote_evidence, label: Checkpoint evidence as reported, description: "The block hashes, the pool hash, the aggregate signature and this holder's place in it", form: payload, section: participation}
+
+    # The staking wallets: accounts this app watches and does not own. What a wallet holds and
+    # receives is the account's, counted once however many apps watch it.
+    - {name: staking_wallet_accounts, label: Staking wallet accounts as reported, description: "One entry per wallet that stakes to this holder: theta.GetAccount's coins in wei and sequence, or null when the balance was not read", form: payload, section: wallet}
+    - {name: wallet_balances_known, label: Wallet balances read, nature: state, section: wallet}
+    - {name: staking_wallet_tfuelwei, label: Staking wallet TFUEL, description: "The staking wallet's TFUEL balance. It can hold funds that have nothing to do with staking. Sent while one wallet stakes to this holder; with several, the balances are in the accounts as reported", nature: reading, word: TFUEL, decimals: 4, scale: 18, account: staking_wallet, section: wallet}
+    - {name: staking_wallet_thetawei, label: Staking wallet THETA, description: "The staking wallet's THETA balance that is not staked; sent as the TFUEL balance is", nature: reading, word: THETA, decimals: 2, scale: 18, account: staking_wallet, section: wallet}
+    - {name: receipt_status, label: Credit history, description: "How far this app's record of the wallet's credits reaches: current, catching up, catch-up interrupted, history gap after snapshot, no staking wallets, ledger unavailable, unknown", nature: state, form: text, section: wallet}
+    - {name: receipt_scan_known, label: Credits read, nature: state, section: wallet}
+    - {name: receipt_scan_error, label: Credit scan warning, description: Why the latest catch-up stopped; empty when it did not, nature: reading, form: text, section: wallet}
+    - {name: receipt_coverage_start_height, label: Credits recorded from block, description: The first checkpoint this app read the wallet's credits from, nature: fact, form: number, section: wallet}
+    - {name: receipt_coverage_start_time, label: Credits recorded from, nature: fact, form: time, section: wallet}
+    - {name: receipt_scanned_height, label: Credits read through block, nature: reading, section: wallet}
+    - {name: receipt_backlog_checkpoints, label: Checkpoints still to read, nature: reading, word: checkpoints, section: wallet}
+    # The app's own sum and count of the credits it recorded, of all its staking wallets together.
+    # They are not the account's figures: the account's credits are the events, each counted once.
+    # These two are kept to check that record against.
+    - {name: wallet_receipts_tfuelwei_total, label: Credits recorded, description: "This app's own sum of the credits to its staking wallets since it began to record them. A check on the credits nfleet stores: both rise by the same amount", nature: total, word: TFUEL, decimals: 4, scale: 18, section: wallet}
+    - {name: wallet_receipts_total, label: Credits counted, description: "This app's own count of those credits", nature: total, word: credits, section: wallet}
+    - {name: last_wallet_receipt_time, label: Latest credit, description: Time of the newest credit this app recorded, nature: reading, form: time, across: highest, section: wallet}
+    - {name: last_wallet_receipt_height, label: Latest credit at block, nature: reading, section: wallet}
+    - {name: last_wallet_receipt_tfuelwei, label: Latest credit amount, nature: reading, word: TFUEL, decimals: 4, scale: 18, section: wallet}
+  events:
+    # One coinbase output of a finalized checkpoint to a staking wallet. Theta pays a wallet for
+    # every node staked from it in one output, so a credit is the wallet's, not this Guardian's.
+    # The amount is the output's tfuelwei as the block has it. The two other fields keep the
+    # names stored events have, so that the credits recorded before 0.2.0 stay credits.
+    - name: staking_wallet_receipt
+      label: Credit to the staking wallet
+      deduplicate: true
+      amount: tfuelwei
+      fields:
+        - {name: tfuelwei, label: Amount, word: TFUEL, decimals: 4, scale: 18}
+        - {name: last_wallet_receipt_wallet, label: Sent to, form: text, link: "https://explorer.thetatoken.org/account/{value}"}
+        - {name: last_wallet_receipt_tx, label: Transaction, form: text, link: "https://explorer.thetatoken.org/txs/{value}"}
+  # The staking wallet is shared: an Edge Node staked from the same wallet watches the same
+  # account (same kind), and each credit is one record whichever app reported it. No share of a
+  # credit is worked out for this Guardian.
+  accounts:
+    - id: staking_wallet
+      label: Staking wallet
+      kind: theta-mainnet-account
+      watched: staking_wallet_accounts
+      credit: {event: staking_wallet_receipt, account: last_wallet_receipt_wallet}
+      compare: [stake_thetawei, checkpoint_included_total]
+      link: "https://explorer.thetatoken.org/account/{value}"
+  view:
+    icon: icon.svg
+    headline: [guardian_state, stake_thetawei, peer_count, block_age_seconds, vote_state, voted_checkpoint_height]
+    columns: [guardian_state, stake_thetawei, vote_state, peer_count, block_age_seconds]
+    sections:
+      - id: participation
+        title: Checkpoint votes
+        figures: [vote_state, voted_checkpoint_height, checkpoint_included_total, last_included_time]
+        note: "Confirmed means this Guardian's signature is in a finalized checkpoint vote. Pending means it was not yet eligible for that checkpoint. The counts cover the checkpoints this app sampled, not every checkpoint of the chain."
+      - id: staking
+        title: Staking
+        figures: [stake_thetawei, withdrawn_thetawei, stake_sources, reward_split_basis_points]
+      - id: chain
+        title: Chain
+        figures: [block_height, current_height, network_active_guardians]
+      - id: wallet
+        title: Record of the wallet's credits
+        tab: earnings
+        figures: [receipt_status, receipt_coverage_start_time, receipt_scanned_height, receipt_backlog_checkpoints, last_wallet_receipt_time]
+        note: "Credits are recorded from the first checkpoint after this app first ran, at most eight checkpoints a run. A credit can pay for other nodes staked from the same wallet: it is the wallet's, not this Guardian's earnings."

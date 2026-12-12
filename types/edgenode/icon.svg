@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="55" height="32" viewBox="0 0 55 32" role="img" aria-label="Theta Edge Node">
+  <title>Theta Edge Node — EN</title>
+  <g fill="#168c9f">
+    <g transform="translate(2 2) scale(1.09375)">
+      <g transform="translate(-40 -81.2)">
+        <path d="M54.69,81.2H41.3L40,82.5v23l1.3,1.3H54.69l1.3-1.3v-23Zm-1.3,23h-10.8V83.8h10.8Z" />
+        <path d="M51.95,90.39H49.289V87.729H46.7V90.39H44.036v2.592H51.95Z" />
+        <path d="M46.7,100.436h2.592V97.776H51.95V95.183H44.036v2.592H46.7Z" />
+      </g>
+    </g>
+    <path d="M26 2H36V5.5H29.5V14H35.5V17.5H29.5V26.5H36V30H26Z" />
+    <path d="M40 2H43.5L49.5 20V2H53V30H49.5L43.5 12V30H40Z" />
+  </g>
+</svg>

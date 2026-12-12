@@ -1,0 +1,394 @@
+# Edge Node native runtime defaults and offline settings.
+schema_version: 2
+type_code: edgenode
+version: "1.6.1"
+requires_nfleet: "0.2.0"
+display_name: Theta Edge Node
+description: "Compute earnings, TFUEL stake and shared staking-wallet receipts."
+platform: linux/amd64
+runtime_config_template: node.json.j2
+# The app's identity is the node's wallet, which the probe reports as its identity; the key is
+# 0x + the first 6 and the last 2 hex digits of it.
+identity_key:
+  source: identity
+  format: hex_6_2
+# Backup rules are data declarations, never executable orchestration callbacks.
+backup:
+  stop_container: false
+  auto_backup_on_deploy: true
+  ready_timeout_seconds: 120
+  include_paths: [data, home, state, image-data, .nfleet]
+  exclude_paths:
+    - data/edgecore/db
+    - data/edgecore/snapshot
+    - data/edgeencoder/edgeencoder.log
+    - data/edgeencoder/data
+    - data/edgerenderer/edgerenderer.log
+    - data/edgerenderer/data/downloads
+    - data/edgerenderer/data/output
+  required_files: [data/config.yaml]
+  key_checks:
+    - format: ethereum-v3
+      path: data/edgecore/key/encrypted/*
+      password: .nfleet/secrets/node_password
+      identity: true
+tools:
+  convert:
+    description: "Convert legacy or external Theta Edge Node archives into a canonical backup and ARCHIVED app"
+    cmd: [python3, tools/convert.py]
+    contract: archive-converter-v1
+# Everything compose.yaml.j2 asks of the host outside the container. nfleet shows this list
+# before the type is installed and refuses a compose file that asks for more, or for less.
+host_requests:
+  - gpu:nvidia    # deploy.resources.reservations.devices, only when resources.gpu.enabled
+deployment:
+  runtime_files: [start.py, anycast_db.py, probe.py, staking.py, recover.py, payouts.py]
+  # start.py is the container's command and stays as the supervisor of the workers: the
+  # container has the copy it read when it started, and the copy of anycast_db.py it looked at
+  # anycast's database with before the launcher. probe.py is run anew for every probe, and
+  # recover.py with it and for every operator command; payouts.py and staking.py are the probe's.
+  start_files: [start.py, anycast_db.py]
+  data_directories: [data, home, state, image-data]
+  secret_files: [node_password]
+  image: {mode: pull}
+# What an operator can run in a running node: nfleet app command <app-id> <name> --execute.
+# A node whose edgecore has lost its peers also restarts itself (runtime/recover.py has the rules:
+# after 20 minutes, waiting indefinitely for running jobs on unstaked nodes or up to 10 minutes on
+# staked Elite Edge Nodes, 5 rapid tries with growing waits followed by a 12-hour slow retry while
+# Theta answers, with transient live-verified p2p.seeds on 0-peer restarts that auto-revert to
+# stock edgecore/config.yaml once peered).
+operator_commands:
+  reconnect:
+    description: "Restart the node now so that edgecore asks Theta for a new list of peers; refused while a job is running."
+    cmd: [python3, /managed/recover.py, reconnect]
+  auto-reconnect-off:
+    description: "Switch off the automatic restart of this node when edgecore loses its peers."
+    cmd: [python3, /managed/recover.py, auto-reconnect-off]
+  auto-reconnect-on:
+    description: "Switch the automatic restart on again, with its restarts counted anew."
+    cmd: [python3, /managed/recover.py, auto-reconnect-on]
+admission:
+  minimum_free_bytes: 10000000000  # User-selected 10 GB additional-space allowance.
+
+# Only these leaf settings may differ per node. Other defaults remain fixed.
+supported_overrides:
+  - resources.cpus
+  - resources.memory_bytes
+  - resources.cpuset
+  - resources.gpu.enabled
+  - resources.gpu.devices
+  - runtime.uid
+  - runtime.gid
+  - runtime.data_dir
+  - runtime.pids
+
+defaults:
+  resources:
+    cpus: 2
+    memory_bytes: 4294967296  # 4 GiB; Edge Node requires at least 4 GiB.
+    cpuset: ''              # No CPU pinning; this is separate from the CPU limit.
+    gpu:
+      enabled: false
+      devices: []           # Explicit device IDs required when enabled; never "all".
+
+  runtime:
+    image: thetalabsorg/edgelauncher_mainnet@sha256:26860ff19589e468aedfffd9cdd1dd694375590f1f1a8cb20ca829e05daee7dc
+    image_id: sha256:64ab51d357680d2312e6d36406734bb08b293dcddbe28ccdcd907f331882fecb
+    uid: 1000
+    gid: 1000
+    data_dir: null   # Default: computer installation root / node ID / data.
+    pids: 1024       # Container PID/thread cap. Blender (renderer) runs ~140 threads regardless of
+                     # cpuset/quota; 256 let a render overlapping edgecore sync kill a worker with EAGAIN.
+    startup_grace_seconds: 120
+
+  application:
+    revision: cpu-workers-1
+    # Type-owned settings; not per-node overrides.
+    workers:
+      core: true
+      anycast: true
+      renderer: true
+      encoder: true
+      lavita: false
+      fedml: false
+
+schedule:
+  in_use_profile:
+    mode: throttle
+    cpu_scale: 0.5
+    memory_scale: 1.0
+
+telemetry:
+  probe_cmd: [python3, /managed/probe.py]
+  # The probe sends what edgecore answers: 0 peers is 0 peers. An app is
+  #   CONNECTING  with no peers (peer_count), or more than 100 blocks behind Theta's latest
+  #               finalized block or at height 0 (chain_synced; the check is left out when Theta's
+  #               height is not known, and then changes nothing);
+  #   DEGRADED    once it has been without peers, without a moving height, or behind, for more
+  #               than 30 minutes (chain_progress), and when a local process or edgecore's RPC fails.
+  # The reason, with the time it began, is in the probe's probe_warning. The two limits and the
+  # measurements behind them are in runtime/probe.py (BEHIND_BLOCKS, STALL_SECONDS).
+  # A node without peers or without a moving height for 20 minutes restarts itself (waiting for
+  # running jobs on unstaked nodes, or up to 10 minutes on staked nodes): each restart is a
+  # core_reconnect event with its reason, 0-peer restarts transiently inject live-verified
+  # p2p.seeds and auto-revert to stock once peered (seed_assist_restored), and probe_warning says
+  # when the next rapid or 12-hour slow retry is due (runtime/recover.py).
+  # A worker that keeps ending is named in probe_warning with its own last words; after 3
+  # restarts in a row for the same reason the container stays up, DEGRADED (runtime/start.py).
+  readiness:
+    startup_grace_seconds: 120
+    starting_checks: [launcher, core, core_rpc, chain_progress]
+    connecting_checks: [anycast, shared_identity, chain_synced]
+    connecting_metrics:
+      peer_count:
+        min: 1
+  # The identity is the node's wallet: the address edgecore and the renderer answer with. The
+  # wallets that stake to the node are other addresses (the account below).
+  identity: {label: Node wallet, link: "https://explorer.thetatoken.org/account/{value}"}
+  # Every value is sent as its source reports it. An amount Theta gives in wei is sent as that
+  # whole number: scale: 18 says where the decimal point goes. A time is sent as RFC 3339 in UTC.
+  #
+  # Held values. A figure the probe could not read is sent as its last confirmed value, with the
+  # time it was confirmed (as_of) and why it is held (<figure>_held): missing (no answer, or one
+  # in a shape the probe does not know) or zero unconfirmed (a pending figure read 0 and the
+  # wallet has not shown the payout yet). Both are sent on every run, null and empty while the
+  # value is current: nfleet-node repeats a key a run leaves out for up to 30 minutes. The two
+  # keep the names they had before 1.5.0, so their history is one.
+  metrics:
+    # Work, read by nfleet through the slots. A job counts only as Theta lists it (the encoder's
+    # recent_jobs, the renderer's past_jobs). The three totals are the node's own lists: they
+    # only go up, and nfleet reads what was done in a period from their rise.
+    - {name: active_jobs, label: Active jobs, description: "Jobs the encoder and the renderer run right now", nature: reading, word: jobs, across: sum, standard: work.active, section: jobs}
+    - {name: jobs_total, label: Completed jobs, description: "The node's own list of the jobs Theta lists as completed (is_failed false), encoder and renderer. It starts with the jobs Theta already listed when the node was first watched, which have no event, so it is higher than the job events nfleet stores: a check on them, both rise by the same number", nature: total, word: jobs, standard: work.completed_total, section: jobs}
+    - {name: encoder_jobs_total, label: Encoder, description: "Encoder jobs Theta lists as completed in recent_jobs, as the node's own list counts them", nature: total, word: jobs, part_of: jobs_total, section: jobs}
+    - {name: renderer_jobs_total, label: Renderer, description: "Renderer jobs Theta lists as finished and not failed in past_jobs, as the node's own list counts them", nature: total, word: jobs, part_of: jobs_total, section: jobs}
+    - {name: failed_jobs_total, label: Failed jobs, description: "Jobs Theta lists as failed (is_failed true), encoder and renderer; each one is a Job failed event with Theta's error", nature: total, word: jobs, standard: work.failed_total, section: jobs}
+    - {name: unlisted_jobs_total, label: Ended unlisted, description: "Encoder jobs the node ran that Theta had not listed 30 minutes after they ended: counted neither completed nor failed, each one a Job ended unlisted event. Theta credited none of those checked (16 Nov 2026)", nature: total, word: jobs, section: jobs}
+    - {name: encoder_status, label: Encoder status, description: "The encoder's own word (edgeencoder.GetLocalStatus status). available and success: it runs no job. downloading, transcoding, uploading, busy: it runs one. Marked: error, a failed job the encoder still holds, which the probe ends", nature: state, form: text, expected: [available, success, downloading, transcoding, uploading, busy], section: jobs}
+    - {name: encoder_job_id, label: Encoder job, description: "The job the encoder runs; empty while it runs none", nature: reading, form: text, section: jobs}
+    - {name: encoder_progress, label: Encoder progress, description: "Progress of the encoder's job in percent, as the encoder sends it: a text such as 100.00", nature: reading, form: text, section: jobs}
+    - {name: renderer_status, label: Renderer status, description: "The renderer's own word (edgerenderer.GetStatus status)", nature: state, form: text, expected: ok, section: jobs}
+    - {name: core_rpc, label: Core RPC, description: "edgecore's RPC answered for mainnet with the node's address", nature: state, expected: true, section: jobs}
+    - {name: encoder_rpc, label: Encoder RPC, description: "The encoder's RPC answered in the shape the probe knows, without the status error; no value for an encoder that is switched off", nature: state, expected: true, section: jobs}
+    - {name: renderer_rpc, label: Renderer RPC, description: "The renderer's RPC answered enabled and ok, with the node's address; no value for a renderer that is switched off", nature: state, expected: true, section: jobs}
+    # The workers' own answers of this run, unchanged; the job lists are left out (their number is
+    # under left_out) as they hold job URLs. null for an answer that did not come.
+    - {name: core_reported, label: Core status as reported, description: "edgecore.GetStatus, unchanged", form: payload, section: chain}
+    - {name: encoder_local_reported, label: Encoder job status as reported, description: "edgeencoder.GetLocalStatus, unchanged", form: payload, section: jobs}
+    - {name: encoder_reported, label: Encoder status as reported, description: "edgeencoder.GetStatus without recent_jobs", form: payload, section: jobs}
+    - {name: renderer_reported, label: Renderer status as reported, description: "edgerenderer.GetStatus without past_jobs and current_jobs", form: payload, section: jobs}
+
+    # Compute income: what collects at the two workers before Theta pays it to the node wallet.
+    # The encoder reports its pending as a number in TFUEL, the renderer as amounts in wei. The
+    # whole is the probe's sum of the two, in wei.
+    - {name: pending_tfuelwei, label: Compute pending, description: "TFUEL the encoder and the renderer hold for this node and Theta has not paid yet: the sum of the two, known only while both are", nature: reading, word: TFUEL, decimals: 2, scale: 18, across: sum, as_of: pending_tfuel_as_of, section: wallet}
+    - {name: encoder_pending_tfuel, label: Encoder, description: "edgeencoder.GetStatus pending_tfuel as the encoder sends it: a number in TFUEL, with 3 decimals", nature: reading, word: TFUEL, decimals: 2, across: sum, part_of: pending_tfuelwei, as_of: encoder_pending_tfuel_as_of, section: wallet}
+    - {name: renderer_pending_tfuelwei, label: Renderer, description: "The TFUEL amounts of edgerenderer.GetStatus pending_balances, added", nature: reading, word: TFUEL, decimals: 2, scale: 18, across: sum, part_of: pending_tfuelwei, as_of: renderer_pending_tfuel_as_of, section: wallet}
+    - {name: renderer_pending_reported, label: Renderer pending as reported, description: "edgerenderer.GetStatus pending_balances of the figure sent (a held figure's are the ones it was confirmed with): a list of amounts in wei, each with its token", form: payload, section: wallet}
+    - {name: pending_tfuel_as_of, label: Compute pending as of, nature: reading, form: time, section: wallet}
+    - {name: pending_tfuel_held, label: Compute pending held, description: "Why the figure is held: missing or zero unconfirmed; empty while it is current", nature: reading, form: text, section: wallet}
+    - {name: encoder_pending_tfuel_as_of, label: Encoder pending as of, nature: reading, form: time, section: wallet}
+    - {name: encoder_pending_tfuel_held, label: Encoder pending held, nature: reading, form: text, section: wallet}
+    - {name: renderer_pending_tfuel_as_of, label: Renderer pending as of, nature: reading, form: time, section: wallet}
+    - {name: renderer_pending_tfuel_held, label: Renderer pending held, nature: reading, form: text, section: wallet}
+
+    # The node wallet, from theta.GetAccount of Theta's partner RPC: coins.tfuelwei and
+    # coins.thetawei as Theta sends them.
+    - {name: node_wallet_tfuelwei, label: Node wallet balance, description: "The node wallet's settled TFUEL on chain", nature: reading, word: TFUEL, decimals: 2, scale: 18, across: once_per_identity, as_of: tfuel_balance_as_of, section: wallet}
+    - {name: node_wallet_thetawei, label: Node wallet THETA, description: "The node wallet's settled THETA on chain", nature: reading, word: THETA, decimals: 2, scale: 18, across: once_per_identity, as_of: theta_balance_as_of, section: wallet}
+    - {name: tfuel_balance_as_of, label: Node wallet balance as of, nature: reading, form: time, section: wallet}
+    - {name: tfuel_balance_held, label: Node wallet balance held, nature: reading, form: text, section: wallet}
+    - {name: theta_balance_as_of, label: Node wallet THETA as of, nature: reading, form: time, section: wallet}
+    - {name: theta_balance_held, label: Node wallet THETA held, nature: reading, form: text, section: wallet}
+    - {name: balance_lookup, label: Balance lookup, description: "When theta.GetAccount was read, or which run's lookup failed and why. A failed lookup is no warning: the balance is held", nature: reading, form: text, section: wallet}
+
+    # The chain, as edgecore answers it, against Theta's latest finalized block.
+    - {name: peer_count, label: Peers, description: "Theta peers edgecore is connected to (the length of edgecore.GetPeers' list)", nature: reading, word: peers, across: lowest, section: chain}
+    - {name: blocks_behind, label: Blocks behind, description: "How far edgecore's height is behind Theta's latest finalized block, both read in the same run; no value when either is not known", nature: reading, word: blocks, across: highest, section: chain}
+    - {name: block_height, label: Block height, description: "The height edgecore reports (current_height); no value when edgecore gives no answer", nature: reading, across: highest, section: chain}
+    - {name: theta_finalized_height, label: Theta finalized height, description: "Theta's latest finalized block height (theta.GetStatus of the partner RPC), which Blocks behind is measured against", nature: reading, across: highest, section: chain}
+    - {name: block_height_since, label: Height unchanged since, description: "When the probe first saw edgecore at its present height; a healthy node moves on every minute", nature: reading, form: time, across: lowest, section: chain}
+    - {name: no_peers_since, label: No peers since, description: "Since when edgecore has listed no peers; no value while it has any", nature: reading, form: time, across: lowest, section: chain}
+    - {name: chain_id, label: Chain, description: "The chain edgecore reports", nature: fact, section: chain}
+
+    # The node's own restarts (runtime/recover.py).
+    - {name: auto_reconnect, label: Automatic restart, description: "Whether the node restarts itself when edgecore has had no peers, or no moving height, for 20 minutes: on, or off (operator commands auto-reconnect-off and auto-reconnect-on)", nature: state, form: text, expected: "on", section: restarts}
+    - {name: reconnect_attempts, label: Automatic restarts in a row, description: "How often the node has restarted itself to reconnect edgecore without edgecore staying in order for 30 minutes since; after 5 rapid tries it retries every 12 hours while Theta answers", nature: reading, word: restarts, across: highest, section: restarts}
+    - {name: reconnect_status, label: Automatic restart status, description: "What the automatic restart is doing or waiting for; empty when there is nothing to say", nature: reading, form: text, section: restarts}
+
+    # The stake: TFUEL delegated to this node's address, from the official Explorer's records
+    # (read every 10 to 15 minutes; a failed read sends the last one, held).
+    - {name: staking_status, label: Staking status, description: "Elite Edge Node with active stake to this node, else No active stake. Marked: Unknown, the stake was not read", nature: state, form: text, expected: [Elite Edge Node, No active stake], section: staking}
+    - {name: stake_known, label: Stake read, description: "The stake records were read (now or held); when not, the stake is unknown, never 0", nature: state, expected: true, section: staking}
+    - {name: eenp_staked, label: Has active stake, nature: state, section: staking}
+    - {name: staked_tfuelwei, label: Active TFUEL stake, description: "Stake to this node that is not withdrawn, added over the Explorer's records", nature: reading, word: TFUEL, decimals: 2, scale: 18, across: sum, as_of: staked_tfuel_as_of, section: staking}
+    - {name: staked_tfuel_as_of, label: Active TFUEL stake as of, nature: reading, form: time, section: staking}
+    - {name: staked_tfuel_held, label: Active TFUEL stake held, nature: reading, form: text, section: staking}
+    - {name: stake_sources, label: Stake sources and amounts, description: "One line per wallet that stakes to this node, with its amount and whether it is withdrawn", nature: reading, form: text, section: staking}
+    - {name: stake_observed_at, label: Stake read at, nature: reading, form: time, section: staking}
+    - {name: stake_records, label: Stake records as reported, description: "The Explorer's holder records for this node, unchanged: source wallet, amount in wei, withdrawn, return height", form: payload, section: staking}
+    - {name: withdrawals_known, label: Pending returns read, nature: state, section: staking}
+    - {name: withdrawn_tfuelwei, label: TFUEL awaiting stake return, description: "Withdrawn stake the chain has not returned yet (theta.GetAllPendingEliteEdgeNodeStakeReturns), added over its records", nature: reading, word: TFUEL, decimals: 2, scale: 18, across: sum, as_of: withdrawn_tfuel_as_of, section: staking}
+    - {name: withdrawn_tfuel_as_of, label: TFUEL awaiting stake return as of, nature: reading, form: time, section: staking}
+    - {name: withdrawn_tfuel_held, label: TFUEL awaiting stake return held, nature: reading, form: text, section: staking}
+    - {name: withdrawal_count, label: Stake withdrawals, description: "Withdrawn stake records awaiting return", nature: reading, across: sum, section: staking}
+    - {name: next_return_height, label: Next stake return at block, description: "The lowest return height among the withdrawn records", nature: reading, section: staking}
+    - {name: withdrawal_sources, label: Withdrawal wallets and amounts, nature: reading, form: text, section: staking}
+    - {name: pending_returns, label: Pending returns as reported, description: "This node's entries of theta.GetAllPendingEliteEdgeNodeStakeReturns, unchanged", form: payload, section: staking}
+    - {name: reward_split_known, label: Reward split read, nature: state, section: staking}
+    - {name: reward_split_basis_points, label: Operator reward split, description: "The node's reward split rule in the finalized block (SplitBasisPoint); 0 without a rule", nature: reading, unit: "%", decimals: 2, scale: 2, as_of: reward_split_percent_as_of, section: staking}
+    - {name: reward_split_percent_as_of, label: Operator reward split as of, nature: reading, form: time, section: staking}
+    - {name: reward_split_percent_held, label: Operator reward split held, nature: reading, form: text, section: staking}
+    - {name: reward_split_beneficiary, label: Reward split beneficiary, description: "The address the split is paid to; no value without a rule", nature: fact, link: "https://explorer.thetatoken.org/account/{value}", section: staking}
+    - {name: reward_split_native, label: Reward split rule as reported, description: "theta.GetStakeRewardDistributionByHeight for this node, unchanged", form: payload, section: staking}
+    - {name: staking_lookup, label: Staking lookup, description: "When the stake, the pending returns and the reward split were read, or which lookup failed, when and why", nature: reading, form: text, section: staking}
+
+    # Checkpoint votes (runtime/staking.py; VOTE_SILENCE_SECONDS has the figures behind the
+    # warning). Every figure has no value for a node without active stake, and the line in words
+    # says why.
+    - {name: checkpoint_votes_total, label: Checkpoint votes, description: "Checkpoints this node voted at since the probe began watching (edgenode 1.3.12), as its ledger counts them", nature: total, word: votes, section: votes}
+    - {name: checkpoint_votes_24h, label: Votes (24 h), description: "Checkpoints of the last 24 hours (block time) at which this node voted, of those scanned; no value without active stake, before a checkpoint is scanned, or while one of them has a vote list in an unknown shape", nature: reading, word: votes, across: sum, section: votes}
+    - {name: checkpoints_scanned_24h, label: Checkpoints scanned (24 h), description: "Checkpoint blocks of the last 24 hours the probe has scanned, which Votes (24 h) is counted over; about 124 a day when the scan is current", nature: reading, word: checkpoints, across: lowest, section: votes}
+    - {name: last_checkpoint_vote_at, label: Last vote, description: "Block time of the last checkpoint this node voted at", nature: reading, form: time, across: lowest, section: votes}
+    - {name: last_checkpoint_vote_height, label: Last vote at block, nature: reading, across: highest, section: votes}
+    - {name: last_checkpoint_vote, label: "Last vote, in words", description: "The last checkpoint this node voted at, none in how many checkpoints since when, or why there is no figure: not applicable (no active stake), or unknown", nature: reading, form: text, section: votes}
+
+    # The staking wallets: accounts this node watches and does not own. What a wallet receives is
+    # the account's, counted once however many apps watch it.
+    - {name: staking_wallets_watched, label: Staking wallets watched, description: "One entry per wallet whose credits this node records: since and through, the block times its record of the wallet covers without a break, and stake_tfuelwei, the wei the wallet stakes to this node now (0 for a wallet that no longer does; left out while the stake is not read)", form: payload, section: credits}
+    - {name: receipt_status, label: Credit history, description: "How far this node's record of the wallets' credits reaches: current, catching up, catch-up interrupted, history gap, lookup failed, No staking wallets, Unknown", nature: state, form: text, section: credits}
+    - {name: receipt_scan_known, label: Credits read, nature: state, section: credits}
+    - {name: receipt_scan_error, label: Credit scan warning, description: "Why the latest scan stopped; empty when it did not", nature: reading, form: text, section: credits}
+    - {name: receipt_coverage_start_time, label: Credits recorded from, description: "Block time of the first checkpoint this node read credits from", nature: fact, form: time, section: credits}
+    - {name: receipt_coverage_end_time, label: Credits read through, description: "Block time of the newest checkpoint read", nature: reading, form: time, across: lowest, section: credits}
+    - {name: receipt_scanned_height, label: Credits read through block, nature: reading, section: credits}
+    - {name: receipt_backlog_checkpoints, label: Checkpoints still to read, nature: reading, word: checkpoints, across: highest, section: credits}
+    - {name: receipt_coverage_detail, label: Credit record per wallet, description: "Per wallet the first checkpoint read for it, and the gaps of the record", form: payload, section: credits}
+    - {name: reward_scope, label: What a credit is, description: "A credit is the wallet's: it can pay for other nodes and for a Guardian staked from the same wallet", nature: fact, section: credits}
+    # The node's own sum and count of the credits it recorded, of all its staking wallets together.
+    # They are not the account's figures: the account's credits are the events, each counted once.
+    # These two are kept to check that record against.
+    - {name: wallet_receipts_tfuelwei_total, label: Credits recorded, description: "This node's own sum of the credits to its staking wallets since it began to record them. A check on the credits nfleet stores: both rise by the same amount", nature: total, word: TFUEL, decimals: 4, scale: 18, section: credits}
+    - {name: wallet_receipts_total, label: Credits counted, description: "This node's own count of those credits", nature: total, word: credits, section: credits}
+  events:
+    # A job as Theta lists it. The probe sends job_completed again, with the same id, when
+    # Theta raises a job's reward: nfleet keeps one per id, with the latest time and payload.
+    # The reward is Theta's own wei (the encoder's reward_tfuelwei, the renderer's reward.amount);
+    # Theta's job is under native.
+    - name: job_completed
+      label: Job completed
+      deduplicate: true
+      amount: reward_tfuelwei
+      fields:
+        - {name: reward_tfuelwei, label: Reward, word: TFUEL, decimals: 4, scale: 18}
+        - {name: worker, label: Worker, form: text}
+        - {name: status, label: Status, form: text}
+        - {name: ended_unlisted_at, label: Counted unlisted at, form: time}
+    # Sent once per job by the probe; a job counted unlisted that Theta lists later is completed
+    # or failed as well.
+    - name: job_failed
+      label: Job failed
+      fields:
+        - {name: worker, label: Worker, form: text}
+        - {name: status, label: Status, form: text}
+        - {name: ended_unlisted_at, label: Counted unlisted at, form: time}
+    - name: job_ended_unlisted
+      label: Job ended unlisted
+      fields:
+        - {name: worker, label: Worker, form: text}
+        - {name: last_status, label: Last status, form: text}
+    - name: job_started
+      label: Job started
+      fields:
+        - {name: worker, label: Worker, form: text}
+        - {name: encoder_state, label: Status, form: text}
+        - {name: previous_job, label: Job before, form: text}
+    # A payout of a worker's pending TFUEL to the node wallet (runtime/payouts.py). Read from
+    # Theta's ledger when the wallet has risen: the amount, the transaction and the time are the
+    # block's, id payout:<transaction>; the probe sends the event again with the same id
+    # when the worker's pending shows the fall. A rise the blocks do not explain is a payout only
+    # with a fall of the same amount beside it: id payout:<worker>:<time it fell>, the amount
+    # the wallet's rise, and payout_tx_lookup says why no transaction was read.
+    - name: payout
+      label: Compute payout
+      deduplicate: true
+      amount: payout_tfuelwei
+      fields:
+        - {name: payout_tfuelwei, label: Paid, word: TFUEL, decimals: 4, scale: 18}
+        - {name: payout_worker, label: Worker, form: text}
+        - {name: payout_summary, label: Payout, form: text}
+        - {name: payout_tx, label: Transaction, form: text, link: "https://explorer.thetatoken.org/txs/{value}"}
+        - {name: payout_tx_lookup, label: Transaction lookup, form: text}
+    # One coinbase output of a finalized checkpoint to a staking wallet. Theta pays a wallet for
+    # every node staked from it that voted in one output, so a credit is the wallet's, not this
+    # node's. The amount is the output's tfuelwei as the block has it.
+    - name: staking_wallet_receipt
+      label: Credit to the staking wallet
+      deduplicate: true
+      amount: payment_tfuelwei
+      fields:
+        - {name: payment_tfuelwei, label: Amount, word: TFUEL, decimals: 4, scale: 18}
+        - {name: payment_wallet, label: Sent to, form: text, link: "https://explorer.thetatoken.org/account/{value}"}
+        - {name: payment_tx, label: Transaction, form: text, link: "https://explorer.thetatoken.org/txs/{value}"}
+    # A checkpoint at which the node voted, once per checkpoint height.
+    - name: checkpoint_vote
+      label: Checkpoint vote
+      deduplicate: true
+      fields:
+        - {name: vote_height, label: Checkpoint block}
+        - {name: vote_voters, label: Nodes voting, word: nodes}
+    # What the node did to itself: five events with the same two fields.
+    - {name: core_reconnect, label: Reconnect, fields: &restart_fields [{name: restart_summary, label: What happened, form: text}, {name: restart_by, label: Started by, form: text}]}
+    - {name: seed_assist_restored, label: Stock configuration restored, fields: *restart_fields}
+    - {name: worker_down, label: Worker down, fields: *restart_fields}
+    - {name: worker_restarts_stopped, label: Restarts stopped, fields: *restart_fields}
+    - {name: anycast_db_repaired, label: Database repaired, fields: *restart_fields}
+    # A pending figure that read 0 and was held, and how the hold ended.
+    - {name: pending_hold_started, label: Pending held, fields: &hold_fields [{name: hold_summary, label: What happened, form: text}, {name: hold_outcome, label: Outcome, form: text}]}
+    - {name: pending_hold_ended, label: Pending hold ended, fields: *hold_fields}
+  # Compute income is the node's own: what Theta lists as the reward of each job. It collects as
+  # pending at the two workers and is paid to the node wallet. The check: what was earned in a
+  # period equals the rise of pending plus what was paid out; from 11 to 15 Nov 2026 they matched
+  # on every node to 3 decimals.
+  income:
+    - id: compute
+      label: Compute earned
+      event: job_completed
+      pending: pending_tfuelwei
+      paid_by: payout
+      tolerance: "0.004"   # the encoder's pending has 3 decimals
+      note: "Renderer rewards are counted from 10 Nov 2026 (edgenode 1.2.2). Renders finished before that are stored with reward 0, so a period that reaches before 10 Nov is low, by about 0.067 TFUEL a render. A difference in the check means pending that left without a recorded payout (as after a restore), or a reward that never reached pending."
+  # The staking wallet is shared: every Edge Node staked from it watches the same account, and so
+  # does a Guardian staked from it (same kind). Each credit is one record whichever app reported
+  # it. No share of a credit is worked out for this node.
+  accounts:
+    - id: staking_wallet
+      label: Staking wallet
+      kind: theta-mainnet-account
+      watched: staking_wallets_watched
+      credit: {event: staking_wallet_receipt, account: payment_wallet}
+      compare: [staked_tfuelwei, checkpoint_votes_total]
+      link: "https://explorer.thetatoken.org/account/{value}"
+  view:
+    icon: "θ"
+    headline: [peer_count, blocks_behind, staking_status, staked_tfuelwei, checkpoint_votes_total, last_checkpoint_vote_at]
+    columns: [peer_count, blocks_behind, pending_tfuelwei, node_wallet_tfuelwei, staked_tfuelwei, staking_status, checkpoint_votes_total, last_checkpoint_vote_at]
+    sections:
+      - {id: chain, title: Chain and peers, figures: [blocks_behind, peer_count, block_height, block_height_since]}
+      - {id: jobs, title: Jobs and workers, figures: [unlisted_jobs_total, encoder_status, renderer_status],
+         note: "A job counts only as Theta lists it. Ended unlisted: jobs the encoder ran that Theta had not listed 30 minutes after they ended."}
+      - {id: staking, title: TFUEL staking, figures: [staking_status, staked_tfuelwei, withdrawn_tfuelwei, staking_lookup],
+         note: "Active TFUEL delegated to this node. Stake data comes from the official Explorer; pending returns from Theta's RPC."}
+      - {id: votes, title: Checkpoint votes, figures: [checkpoint_votes_total, checkpoint_votes_24h, last_checkpoint_vote, checkpoints_scanned_24h], events: [checkpoint_vote],
+         note: "A healthy staked node votes about 18 times a day at irregular intervals; no vote for 12 hours is a warning. An unstaked node never votes. A vote earns the staking wallet a share of that checkpoint's credit, which is one sum for all its nodes that voted."}
+      - {id: restarts, title: Restarts and repairs by the node itself, figures: [auto_reconnect, reconnect_attempts, reconnect_status],
+         events: [core_reconnect, seed_assist_restored, worker_down, worker_restarts_stopped, anycast_db_repaired],
+         note: "Restarts by nfleet (start, restart, update) are not listed here."}
+      - {id: wallet, title: Node wallet, tab: earnings, figures: [node_wallet_tfuelwei, node_wallet_thetawei, balance_lookup], identities: [node_wallet_tfuelwei, pending_tfuelwei]}
+      - {id: payouts, title: Compute payouts, tab: earnings, events: [payout],
+         note: "Each time Theta paid a worker's pending TFUEL to the node wallet: the pending fell and the wallet rose by the same amount, within 0.001 TFUEL, between 1 hour before and 2 hours after the fall. Time is when the pending fell."}
+      - {id: holds, title: Pending held at 0, tab: earnings, events: [pending_hold_started, pending_hold_ended],
+         note: "Each time a worker's pending read 0 and was held, and how it ended: came back (Theta's pause, not a payout), paid (the wallet rose by it) or taken after 24 h."}
+      - {id: credits, title: Record of the staking wallets' credits, tab: earnings,
+         figures: [receipt_status, receipt_coverage_start_time, receipt_coverage_end_time, receipt_scanned_height, receipt_backlog_checkpoints],
+         note: "A credit is one sum per checkpoint for all the Edge Nodes the wallet stakes to that voted, with any Guardian or validator rewards paid to the same wallet: the wallet's, not this node's earnings."}

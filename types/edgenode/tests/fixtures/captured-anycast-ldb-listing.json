@@ -1,0 +1,197 @@
+{
+  "_note": "Captured anycast/ldb file listing after a power loss during startup (names, sizes, and MANIFEST metadata only; no key values).",
+  "edgenode-0008": {
+    "files": [
+      {
+        "name": "000002.ldb",
+        "bytes": 204,
+        "modified": "2026-11-08T01:05:22-0600"
+      },
+      {
+        "name": "000097.log",
+        "bytes": 0,
+        "modified": "2026-11-19T00:21:39-0600"
+      },
+      {
+        "name": "000099.log",
+        "bytes": 0,
+        "modified": "2026-11-19T00:23:34-0600"
+      },
+      {
+        "name": "CURRENT",
+        "bytes": 16,
+        "modified": "2026-11-19T00:23:34-0600"
+      },
+      {
+        "name": "CURRENT.bak",
+        "bytes": 16,
+        "modified": "2026-11-19T00:23:34-0600"
+      },
+      {
+        "name": "LOCK",
+        "bytes": 0,
+        "modified": "2026-11-08T01:05:22-0600"
+      },
+      {
+        "name": "LOG",
+        "bytes": 33721,
+        "modified": "2026-11-18T20:50:20-0600"
+      },
+      {
+        "name": "MANIFEST-000098",
+        "bytes": 96,
+        "modified": "2026-11-19T00:21:39-0600"
+      },
+      {
+        "name": "MANIFEST-000100",
+        "bytes": 0,
+        "modified": "2026-11-19T00:23:34-0600"
+      }
+    ],
+    "CURRENT": "MANIFEST-000100",
+    "CURRENT.bak": "MANIFEST-000098",
+    "manifests": {
+      "MANIFEST-000098": {
+        "comparer": true,
+        "key_names": [
+          "/wallet/mnemonic"
+        ]
+      },
+      "MANIFEST-000100": {
+        "comparer": false,
+        "key_names": []
+      }
+    }
+  },
+  "edgenode-0009": {
+    "files": [
+      {
+        "name": "000002.ldb",
+        "bytes": 202,
+        "modified": "2026-11-08T01:05:30-0600"
+      },
+      {
+        "name": "000009.ldb",
+        "bytes": 136,
+        "modified": "2026-11-08T01:05:30-0600"
+      },
+      {
+        "name": "000016.ldb",
+        "bytes": 177,
+        "modified": "2026-11-08T01:05:30-0600"
+      },
+      {
+        "name": "000193.log",
+        "bytes": 0,
+        "modified": "2026-11-19T00:21:39-0600"
+      },
+      {
+        "name": "CURRENT",
+        "bytes": 16,
+        "modified": "2026-11-19T00:21:39-0600"
+      },
+      {
+        "name": "CURRENT.bak",
+        "bytes": 16,
+        "modified": "2026-11-19T00:21:39-0600"
+      },
+      {
+        "name": "LOCK",
+        "bytes": 0,
+        "modified": "2026-11-08T01:05:30-0600"
+      },
+      {
+        "name": "LOG",
+        "bytes": 57631,
+        "modified": "2026-11-18T20:50:20-0600"
+      },
+      {
+        "name": "MANIFEST-000194",
+        "bytes": 0,
+        "modified": "2026-11-19T00:21:39-0600"
+      }
+    ],
+    "CURRENT": "MANIFEST-000194",
+    "CURRENT.bak": "MANIFEST-000192",
+    "manifests": {
+      "MANIFEST-000194": {
+        "comparer": false,
+        "key_names": []
+      }
+    },
+    "key_names_in_backup_of_2026-10-20": {
+      "000002.ldb": [
+        "/wallet/mnemonic"
+      ],
+      "000009.ldb": [
+        "/stream/info"
+      ],
+      "000016.ldb": [
+        "/api/stream_followed"
+      ]
+    }
+  },
+  "edgenode-0020": {
+    "files": [
+      {
+        "name": "000002.ldb",
+        "bytes": 211,
+        "modified": "2026-10-17T22:34:46-0500"
+      },
+      {
+        "name": "000047.log",
+        "bytes": 0,
+        "modified": "2026-11-19T00:21:39-0600"
+      },
+      {
+        "name": "000049.log",
+        "bytes": 0,
+        "modified": "2026-11-19T00:23:34-0600"
+      },
+      {
+        "name": "CURRENT",
+        "bytes": 16,
+        "modified": "2026-11-19T00:23:34-0600"
+      },
+      {
+        "name": "CURRENT.bak",
+        "bytes": 16,
+        "modified": "2026-11-19T00:23:34-0600"
+      },
+      {
+        "name": "LOCK",
+        "bytes": 0,
+        "modified": "2026-10-17T22:34:46-0500"
+      },
+      {
+        "name": "LOG",
+        "bytes": 20785,
+        "modified": "2026-11-18T20:50:20-0600"
+      },
+      {
+        "name": "MANIFEST-000048",
+        "bytes": 96,
+        "modified": "2026-11-19T00:21:39-0600"
+      },
+      {
+        "name": "MANIFEST-000050",
+        "bytes": 0,
+        "modified": "2026-11-19T00:23:34-0600"
+      }
+    ],
+    "CURRENT": "MANIFEST-000050",
+    "CURRENT.bak": "MANIFEST-000048",
+    "manifests": {
+      "MANIFEST-000048": {
+        "comparer": true,
+        "key_names": [
+          "/wallet/mnemonic"
+        ]
+      },
+      "MANIFEST-000050": {
+        "comparer": false,
+        "key_names": []
+      }
+    }
+  }
+}

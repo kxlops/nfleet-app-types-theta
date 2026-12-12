@@ -1,0 +1,347 @@
+{
+  "params": {},
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "EENHeightStakeReturnsPairs": [
+        {
+          "HeightKey": "ls/eensrk/36708419",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xcccccccccccccccccccccccccccccccccccccccc",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "35000000000000000000000",
+                "withdrawn": true,
+                "return_height": "36708419"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36713160",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "19500000000000000000000",
+                "withdrawn": true,
+                "return_height": "36713160"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36719521",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "20000000000000000000000",
+                "withdrawn": true,
+                "return_height": "36719521"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721154",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "30000000000000000000000",
+                "withdrawn": true,
+                "return_height": "36721154"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721679",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10156886231858003000000",
+                "withdrawn": true,
+                "return_height": "36721679"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721725",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "20085107465629315000000",
+                "withdrawn": true,
+                "return_height": "36721725"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721749",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10228628055524747000000",
+                "withdrawn": true,
+                "return_height": "36721749"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721755",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "37312805686359760000000",
+                "withdrawn": true,
+                "return_height": "36721755"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721765",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10220730370297446000000",
+                "withdrawn": true,
+                "return_height": "36721765"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721771",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10000000000000000000000",
+                "withdrawn": true,
+                "return_height": "36721771"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721793",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10224000000000000000000",
+                "withdrawn": true,
+                "return_height": "36721793"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721812",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "251591382629984470000000",
+                "withdrawn": true,
+                "return_height": "36721812"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721819",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "11470000000000000000000",
+                "withdrawn": true,
+                "return_height": "36721819"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721832",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10116552877107799000000",
+                "withdrawn": true,
+                "return_height": "36721832"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721839",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "25450764264688092000000",
+                "withdrawn": true,
+                "return_height": "36721839"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36721852",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "11705760060621968000000",
+                "withdrawn": true,
+                "return_height": "36721852"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36724374",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10150000000000000000000",
+                "withdrawn": true,
+                "return_height": "36724374"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36724394",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10100000000000000000000",
+                "withdrawn": true,
+                "return_height": "36724394"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36724429",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10060000000000000000000",
+                "withdrawn": true,
+                "return_height": "36724429"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36724454",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "33295000000000000000000",
+                "withdrawn": true,
+                "return_height": "36724454"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36724489",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10178417940740000000000",
+                "withdrawn": true,
+                "return_height": "36724489"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36730389",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "500000000000000000000000",
+                "withdrawn": true,
+                "return_height": "36730389"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36732385",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "10252000000000000000000",
+                "withdrawn": true,
+                "return_height": "36732385"
+              }
+            }
+          ]
+        },
+        {
+          "HeightKey": "ls/eensrk/36732399",
+          "EENStakeReturns": [
+            {
+              "Holder": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+              "Stake": {
+                "source": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "amount": "500000000000000000000000",
+                "withdrawn": true,
+                "return_height": "36732399"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

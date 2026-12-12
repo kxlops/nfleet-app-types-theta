@@ -1,0 +1,113 @@
+{
+ "_note": "Captured Explorer accounttx response for a node wallet, trimmed to two payout sends; node wallet, heights and hashes replaced with placeholders.",
+ "request": "https://explorer-api.thetatoken.org/api/accounttx/0x6666666666666666666666666666666666666666?type=-1&pageNumber=1&limitNumber=20&isEqualType=false",
+ "response": {
+  "type": "account_tx_list",
+  "body": [
+   {
+    "_id": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "block_height": "30528731",
+    "data": {
+     "fee": {
+      "thetawei": "0",
+      "tfuelwei": "15150000000000000000"
+     },
+     "inputs": [
+      {
+       "address": "0x07a9591ef45321128b063da36460765bd87f5fd6",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "1993409000000000000000"
+       },
+       "sequence": "10270",
+       "signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+      }
+     ],
+     "outputs": [
+      {
+       "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "6129000000000000000"
+       }
+      },
+      {
+       "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "6015000000000000000"
+       }
+      },
+      {
+       "address": "0x6666666666666666666666666666666666666666",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "7365000000000000000"
+       }
+      }
+     ]
+    },
+    "eth_tx_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "number": 124253064,
+    "receipt": null,
+    "status": "finalized",
+    "timestamp": "1793493889",
+    "type": 2
+   },
+   {
+    "_id": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "block_height": "22877213",
+    "data": {
+     "fee": {
+      "thetawei": "0",
+      "tfuelwei": "15150000000000000000"
+     },
+     "inputs": [
+      {
+       "address": "0x07a9591ef45321128b063da36460765bd87f5fd6",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "1739293000000000000000"
+       },
+       "sequence": "6132",
+       "signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+      }
+     ],
+     "outputs": [
+      {
+       "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "7616000000000000000"
+       }
+      },
+      {
+       "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "7290000000000000000"
+       }
+      },
+      {
+       "address": "0x6666666666666666666666666666666666666666",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "4636000000000000000"
+       }
+      }
+     ]
+    },
+    "eth_tx_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+    "number": 114905474,
+    "receipt": null,
+    "status": "finalized",
+    "timestamp": "1740792035",
+    "type": 2
+   }
+  ],
+  "totalPageNumber": 1,
+  "currentPageNumber": 1
+ }
+}

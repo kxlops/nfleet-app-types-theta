@@ -1,0 +1,131 @@
+{
+ "_note": "The line of this version of the probe for the RPC answers of captured-rpc-staked.json and captured-checkpoint.json.gz (a real node with 1,000 THETA staked). The answers are captured; the line is printed in tests/test_guardian.py.",
+ "checks": {
+  "configuration": true,
+  "identity": true,
+  "peers": true,
+  "rpc": true,
+  "synced": true
+ },
+ "components": [
+  {
+   "label": "Theta Guardian",
+   "name": "theta",
+   "source": "https://mainnet-data.thetatoken.org/binary?os=linux&name=theta",
+   "version": "4.1.4"
+  }
+ ],
+ "events": [],
+ "identity": "0x8888888888888888888888888888888888888888",
+ "metrics": {
+  "block_age_seconds": 13,
+  "block_height": 30705051,
+  "chain_id": "mainnet",
+  "chain_status": {
+   "address": "0x8888888888888888888888888888888888888888",
+   "chain_id": "mainnet",
+   "current_epoch": "37311761",
+   "current_hash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+   "current_height": "30705051",
+   "current_time": "1794775651",
+   "genesis_block_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "latest_finalized_block_epoch": "37311759",
+   "latest_finalized_block_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+   "latest_finalized_block_height": "30705051",
+   "latest_finalized_block_time": "1794775638",
+   "peer_id": "12D3KooWExampleGuardianPeerId0000000000000000000001",
+   "snapshot_block_hash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+   "snapshot_block_height": "30698457",
+   "syncing": false,
+   "tip_hash": "0x4444444444444444444444444444444444444444444444444444444444444444"
+  },
+  "checkpoint_age_seconds": 359,
+  "checkpoint_eligible": false,
+  "checkpoint_eligible_total": 0,
+  "checkpoint_included_total": 0,
+  "checkpoint_observations_total": 1,
+  "checkpoint_recorded_height": 30705001,
+  "checkpoint_recorded_time": "2026-11-15T20:41:32Z",
+  "current_height": 30705051,
+  "finalized_block_time": "2026-11-15T20:47:18Z",
+  "guardian_staked": true,
+  "guardian_stakes": [
+   {
+    "amount": "1000000000000000000000",
+    "return_height": "18446744073709551615",
+    "source": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "withdrawn": false
+   }
+  ],
+  "guardian_state": "Awaiting checkpoint",
+  "guardian_summary": "0x88888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888",
+  "last_included_checkpoint": null,
+  "last_included_time": null,
+  "last_wallet_receipt_height": null,
+  "last_wallet_receipt_tfuelwei": null,
+  "last_wallet_receipt_time": null,
+  "network_active_guardians": 1,
+  "next_return_height": null,
+  "node_version": "4.1.4",
+  "peer_count": 13,
+  "probe_warning": "",
+  "ready_to_stake": false,
+  "receipt_backlog_checkpoints": 0,
+  "receipt_coverage_start_height": 30705001,
+  "receipt_coverage_start_time": "2026-11-15T20:41:32Z",
+  "receipt_scan_error": "",
+  "receipt_scan_known": true,
+  "receipt_scanned_height": 30705001,
+  "receipt_status": "current",
+  "reward_split_basis_points": 0,
+  "reward_split_beneficiary": "",
+  "reward_split_known": true,
+  "reward_split_native": {
+   "BlockHashStakeRewardDistributionRuleSetPairs": [
+    {
+     "BlockHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+     "StakeRewardDistributionRuleSet": [
+      null
+     ]
+    }
+   ]
+  },
+  "rpc_ready": true,
+  "stake_known": true,
+  "stake_sources": 1,
+  "stake_thetawei": 1000000000000000000000,
+  "staking_wallet": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "staking_wallet_accounts": {
+   "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+    "coins": {
+     "tfuelwei": "12500000000000000000000",
+     "thetawei": "2500000000000000000000"
+    },
+    "sequence": "42"
+   }
+  },
+  "staking_wallet_tfuelwei": 12500000000000000000000,
+  "staking_wallet_thetawei": 2500000000000000000000,
+  "syncing": false,
+  "vote_evidence": {
+   "Gcp": "0x9999999999999999999999999999999999999999999999999999999999999999",
+   "Signature": {},
+   "guardian_index": null,
+   "multiplier": null,
+   "recorded_block_hash": "0x6666666666666666666666666666666666666666666666666666666666666666",
+   "voted_block_hash": "0x5555555555555555555555555555555555555555555555555555555555555555"
+  },
+  "vote_included": null,
+  "vote_known": true,
+  "vote_multiplier": null,
+  "vote_state": "Pending",
+  "voted_checkpoint_height": 30704901,
+  "wallet_balances_known": true,
+  "wallet_receipts_tfuelwei_total": 0,
+  "wallet_receipts_total": 0,
+  "withdrawal_count": 0,
+  "withdrawn_thetawei": 0
+ },
+ "ready": true,
+ "status": "ok"
+}

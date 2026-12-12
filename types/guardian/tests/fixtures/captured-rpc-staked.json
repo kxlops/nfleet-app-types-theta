@@ -1,0 +1,128 @@
+{
+  "theta.GetStatus": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "address": "0x8888888888888888888888888888888888888888",
+      "chain_id": "mainnet",
+      "peer_id": "12D3KooWExampleGuardianPeerId0000000000000000000001",
+      "latest_finalized_block_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "latest_finalized_block_height": "30705051",
+      "latest_finalized_block_time": "1794775638",
+      "latest_finalized_block_epoch": "37311759",
+      "current_epoch": "37311761",
+      "current_height": "30705051",
+      "current_hash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "current_time": "1794775651",
+      "syncing": false,
+      "tip_hash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "genesis_block_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "snapshot_block_height": "30698457",
+      "snapshot_block_hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+    }
+  },
+  "theta.GetGuardianInfo": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "BLSPubkey": "888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888",
+      "BLSPop": "888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888",
+      "Address": "0x8888888888888888888888888888888888888888",
+      "Signature": "8888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888"
+    }
+  },
+  "theta.GetPeers": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "peers": [
+        "0x1111111111111111111111111111111111111111",
+        "0x2222222222222222222222222222222222222222",
+        "0x3333333333333333333333333333333333333333",
+        "0x4444444444444444444444444444444444444444",
+        "0x5555555555555555555555555555555555555555",
+        "0x6666666666666666666666666666666666666666",
+        "0x7777777777777777777777777777777777777777",
+        "0x9999999999999999999999999999999999999999",
+        "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "0xcccccccccccccccccccccccccccccccccccccccc",
+        "0xdddddddddddddddddddddddddddddddddddddddd",
+        "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "0xffffffffffffffffffffffffffffffffffffffff"
+      ]
+    }
+  },
+  "theta.GetVersion": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "version": "4.1.4",
+      "git_hash": "f60ce0c87b92672986ba5dc7e22d3a61066feae6",
+      "timestamp": "Fri Oct  2 09:10:20 UTC 2026"
+    }
+  },
+  "theta.GetGcpByHeight": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "BlockHashGcpPairs": [
+        {
+          "BlockHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+          "Gcp": {
+            "SortedGuardians": [
+              {
+                "Holder": "0x8888888888888888888888888888888888888888",
+                "Stakes": [
+                  {
+                    "source": "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "amount": "1000000000000000000000",
+                    "withdrawn": false,
+                    "return_height": "18446744073709551615"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "theta.GetStakeRewardDistributionByHeight": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "BlockHashStakeRewardDistributionRuleSetPairs": [
+        {
+          "BlockHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+          "StakeRewardDistributionRuleSet": [
+            null
+          ]
+        }
+      ]
+    }
+  },
+  "_note": "Captured Theta 4.1.4 RPC responses for a staked Guardian (1,000 THETA). Current pool reduced to the node holder; addresses, peer id, BLS fields, wallet balances, block heights and hashes replaced with placeholders.",
+  "account:0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "sequence": "42",
+      "coins": {
+        "thetawei": "2500000000000000000000",
+        "tfuelwei": "12500000000000000000000"
+      },
+      "reserved_funds": [],
+      "last_updated_block_height": "0",
+      "root": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "code": "0xdddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  },
+  "account:0x8888888888888888888888888888888888888888": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "error": {
+      "code": -32000,
+      "message": "Account with address 0x8888888888888888888888888888888888888888 is not found"
+    }
+  }
+}

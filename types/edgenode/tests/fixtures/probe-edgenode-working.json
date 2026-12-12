@@ -1,0 +1,342 @@
+{
+ "_note": "The line of this version of the probe for edgenode-0007 at 2026-11-16T04:02:53Z, when its job lists were captured (captured-jobs.json): the encoder's and the renderer's answers are the captured ones, unchanged. A run six hours before saw the lists up to then, so the six jobs finished since are events. edgecore's answers and Theta's status are those of captured-edgecore-healthy.json (edgenode-0001, 01:03 UTC) with this node's address and the heights moved to the clock; the node has no stake; theta.GetAccount is not captured. Not a line of a running node: printed in tests/test_probe_lines.py.",
+ "checks": {
+  "anycast": true,
+  "chain_progress": true,
+  "chain_synced": true,
+  "core": true,
+  "core_rpc": true,
+  "encoder": true,
+  "encoder_rpc": true,
+  "launcher": true,
+  "renderer": true,
+  "renderer_rpc": true,
+  "shared_identity": true
+ },
+ "components": [
+  {
+   "checked_at": "2026-11-16T04:02:53Z",
+   "label": "Edge Node launcher",
+   "latest": "v1.4.4",
+   "name": "edgelauncher",
+   "source": "docker:thetalabsorg/edgelauncher_mainnet",
+   "update_available": true,
+   "version": "v1.4.0"
+  }
+ ],
+ "events": [
+  {
+   "fields": {
+    "reward_tfuelwei": "108000000000000000",
+    "status": "completed",
+    "worker": "encoder"
+   },
+   "id": "job_hhqnwtfj89sdvpyihe4uenqucarh",
+   "native": {
+    "job": {
+     "create_time": "2026-11-15T22:20:14.052Z",
+     "error": "",
+     "failed_at": "",
+     "finish_time": "2026-11-15T22:20:25.042Z",
+     "id": "job_hhqnwtfj89sdvpyihe4uenqucarh",
+     "is_failed": false,
+     "reward_tfuelwei": "108000000000000000",
+     "start_time": "2026-11-15T22:20:14.052Z",
+     "type": "encoding"
+    },
+    "source": "edgeencoder.GetStatus.recent_jobs"
+   },
+   "occurred_at": "2026-11-15T22:20:25Z",
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_tfuelwei": "105000000000000000",
+    "status": "completed",
+    "worker": "encoder"
+   },
+   "id": "job_5v6ift389yc1jj6jjq6vd3bf9nu8",
+   "native": {
+    "job": {
+     "create_time": "2026-11-15T22:10:09.729Z",
+     "error": "",
+     "failed_at": "",
+     "finish_time": "2026-11-15T22:11:24.504Z",
+     "id": "job_5v6ift389yc1jj6jjq6vd3bf9nu8",
+     "is_failed": false,
+     "reward_tfuelwei": "105000000000000000",
+     "start_time": "2026-11-15T22:10:09.729Z",
+     "type": "encoding"
+    },
+    "source": "edgeencoder.GetStatus.recent_jobs"
+   },
+   "occurred_at": "2026-11-15T22:11:24Z",
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_tfuelwei": "104000000000000000",
+    "status": "completed",
+    "worker": "encoder"
+   },
+   "id": "job_7938svjpcsntzf55hbyedfixftnv",
+   "native": {
+    "job": {
+     "create_time": "2026-11-15T22:10:09.207Z",
+     "error": "",
+     "failed_at": "",
+     "finish_time": "2026-11-15T22:10:25.147Z",
+     "id": "job_7938svjpcsntzf55hbyedfixftnv",
+     "is_failed": false,
+     "reward_tfuelwei": "104000000000000000",
+     "start_time": "2026-11-15T22:10:09.207Z",
+     "type": "encoding"
+    },
+    "source": "edgeencoder.GetStatus.recent_jobs"
+   },
+   "occurred_at": "2026-11-15T22:10:25Z",
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_tfuelwei": "76000000000000000",
+    "status": "finished",
+    "worker": "renderer"
+   },
+   "id": "63493804",
+   "native": {
+    "job": {
+     "error": null,
+     "failed_at": null,
+     "finished_at": "2026-11-16T01:51:12.739Z",
+     "id": 63493804,
+     "is_approved": true,
+     "is_failed": false,
+     "is_finished": true,
+     "reward": {
+      "amount": "76000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "started_at": "2026-11-16T01:38:41.036Z",
+     "status": "finished",
+     "status_updated_at": "2026-11-16T01:51:12.739Z",
+     "type": "render_blender"
+    },
+    "source": "edgerenderer.GetStatus.past_jobs"
+   },
+   "occurred_at": "2026-11-16T01:51:12Z",
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_tfuelwei": "74000000000000000",
+    "status": "finished",
+    "worker": "renderer"
+   },
+   "id": "63492139",
+   "native": {
+    "job": {
+     "error": null,
+     "failed_at": null,
+     "finished_at": "2026-11-16T00:46:09.708Z",
+     "id": 63492139,
+     "is_approved": true,
+     "is_failed": false,
+     "is_finished": true,
+     "reward": {
+      "amount": "74000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "started_at": "2026-11-16T00:34:37.841Z",
+     "status": "finished",
+     "status_updated_at": "2026-11-16T00:46:09.708Z",
+     "type": "render_blender"
+    },
+    "source": "edgerenderer.GetStatus.past_jobs"
+   },
+   "occurred_at": "2026-11-16T00:46:09Z",
+   "type": "job_completed"
+  },
+  {
+   "fields": {
+    "reward_tfuelwei": "78000000000000000",
+    "status": "finished",
+    "worker": "renderer"
+   },
+   "id": "63491527",
+   "native": {
+    "job": {
+     "error": null,
+     "failed_at": null,
+     "finished_at": "2026-11-15T23:24:31.618Z",
+     "id": 63491527,
+     "is_approved": true,
+     "is_failed": false,
+     "is_finished": true,
+     "reward": {
+      "amount": "78000000000000000",
+      "chain_id": "361",
+      "token_name": "tfuel"
+     },
+     "started_at": "2026-11-15T23:12:30.940Z",
+     "status": "finished",
+     "status_updated_at": "2026-11-15T23:24:31.618Z",
+     "type": "render_blender"
+    },
+    "source": "edgerenderer.GetStatus.past_jobs"
+   },
+   "occurred_at": "2026-11-15T23:24:31Z",
+   "type": "job_completed"
+  }
+ ],
+ "identity": "0x2222222222222222222222222222222222222222",
+ "metrics": {
+  "active_jobs": 0,
+  "auto_reconnect": "on",
+  "balance_lookup": "read 04:02 UTC",
+  "block_height": 30709112,
+  "block_height_since": "2026-11-16T04:02:53Z",
+  "blocks_behind": 0,
+  "chain_id": "mainnet",
+  "checkpoint_votes_24h": null,
+  "checkpoint_votes_total": null,
+  "checkpoints_scanned_24h": null,
+  "core_reported": {
+   "address": "0x2222222222222222222222222222222222222222",
+   "chain_id": "mainnet",
+   "current_height": "30709112",
+   "current_time": "1794801773",
+   "peer_id": "0x2222222222222222222222222222222222222222"
+  },
+  "core_rpc": true,
+  "eenp_staked": false,
+  "encoder_job_id": "",
+  "encoder_jobs_total": 25,
+  "encoder_local_reported": {
+   "block_status": "legitimate",
+   "job_id": "",
+   "progress": "100.00",
+   "status": "success"
+  },
+  "encoder_pending_tfuel": 16.855,
+  "encoder_pending_tfuel_as_of": null,
+  "encoder_pending_tfuel_held": "",
+  "encoder_progress": "100.00",
+  "encoder_reported": {
+   "address": "0x2222222222222222222222222222222222222222",
+   "current_time": {},
+   "encoder_state": "available",
+   "left_out": {
+    "recent_jobs": 25
+   },
+   "pending_tfuel": 16.855,
+   "progress": 0,
+   "status": "ok"
+  },
+  "encoder_rpc": true,
+  "encoder_status": "success",
+  "failed_jobs_total": 0,
+  "jobs_total": 45,
+  "last_checkpoint_vote": "not applicable (no active stake)",
+  "last_checkpoint_vote_at": null,
+  "last_checkpoint_vote_height": null,
+  "next_return_height": null,
+  "no_peers_since": null,
+  "node_wallet_tfuelwei": 5420000000000000000,
+  "node_wallet_thetawei": 0,
+  "peer_count": 24,
+  "pending_returns": [],
+  "pending_tfuel_as_of": null,
+  "pending_tfuel_held": "",
+  "pending_tfuelwei": 19612000000000000000,
+  "receipt_backlog_checkpoints": null,
+  "receipt_coverage_detail": null,
+  "receipt_coverage_end_time": null,
+  "receipt_coverage_start_time": null,
+  "receipt_scan_error": "",
+  "receipt_scan_known": true,
+  "receipt_scanned_height": null,
+  "receipt_status": "No staking wallets",
+  "reconnect_attempts": 0,
+  "reconnect_status": "",
+  "renderer_jobs_total": 20,
+  "renderer_pending_reported": [
+   {
+    "amount": "2757000000000000000",
+    "chain_id": "361",
+    "token_address": null,
+    "token_name": "tfuel"
+   }
+  ],
+  "renderer_pending_tfuel_as_of": null,
+  "renderer_pending_tfuel_held": "",
+  "renderer_pending_tfuelwei": 2757000000000000000,
+  "renderer_reported": {
+   "address": "0x2222222222222222222222222222222222222222",
+   "current_time": {},
+   "is_enabled": true,
+   "left_out": {
+    "current_jobs": 0,
+    "past_jobs": 20
+   },
+   "pending_balances": [
+    {
+     "amount": "2757000000000000000",
+     "chain_id": "361",
+     "token_address": null,
+     "token_name": "tfuel"
+    }
+   ],
+   "status": "ok",
+   "supported_job_types": [
+    "render_blender"
+   ]
+  },
+  "renderer_rpc": true,
+  "renderer_status": "ok",
+  "reward_scope": "Shared staking wallet; may include other nodes and Guardian/validator rewards; not verified earnings from this node",
+  "reward_split_basis_points": 0,
+  "reward_split_beneficiary": null,
+  "reward_split_known": true,
+  "reward_split_native": {
+   "BlockHashStakeRewardDistributionRuleSetPairs": [
+    {
+     "BlockHash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+     "StakeRewardDistributionRuleSet": [
+      null
+     ]
+    }
+   ]
+  },
+  "reward_split_percent_as_of": null,
+  "reward_split_percent_held": "",
+  "stake_known": true,
+  "stake_observed_at": "2026-11-16T04:02:53Z",
+  "stake_records": [],
+  "stake_sources": "None",
+  "staked_tfuel_as_of": null,
+  "staked_tfuel_held": "",
+  "staked_tfuelwei": 0,
+  "staking_lookup": "read 04:02 UTC",
+  "staking_status": "No active stake",
+  "staking_wallets_watched": null,
+  "tfuel_balance_as_of": null,
+  "tfuel_balance_held": "",
+  "theta_balance_as_of": null,
+  "theta_balance_held": "",
+  "theta_finalized_height": 30709112,
+  "unlisted_jobs_total": 0,
+  "wallet_receipts_tfuelwei_total": null,
+  "wallet_receipts_total": null,
+  "withdrawal_count": 0,
+  "withdrawal_sources": "None",
+  "withdrawals_known": true,
+  "withdrawn_tfuel_as_of": null,
+  "withdrawn_tfuel_held": "",
+  "withdrawn_tfuelwei": 0
+ },
+ "ready": true,
+ "status": "ok"
+}

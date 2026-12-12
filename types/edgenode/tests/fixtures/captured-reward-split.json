@@ -1,0 +1,20 @@
+{
+  "params": {
+    "height": "30705697",
+    "address": "0x1111111111111111111111111111111111111111"
+  },
+  "response": {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "result": {
+      "BlockHashStakeRewardDistributionRuleSetPairs": [
+        {
+          "BlockHash": "0x1111111111111111111111111111111111111111111111111111111111111111",
+          "StakeRewardDistributionRuleSet": [
+            null
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,63 @@
+{
+  "status": "ok",
+  "ready": true,
+  "checks": {
+    "configuration": true,
+    "identity": true,
+    "rpc": true,
+    "synced": true,
+    "peers": true
+  },
+  "metrics": {
+    "probe_warning": "",
+    "ready_to_stake": true,
+    "stake_known": true,
+    "guardian_state": "ready to stake",
+    "guardian_summary": "0x88888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888888",
+    "rpc_ready": true,
+    "chain_status": {
+      "address": "0x8888888888888888888888888888888888888888",
+      "chain_id": "mainnet",
+      "peer_id": "12D3KooWExampleGuardianPeerId0000000000000000000001",
+      "latest_finalized_block_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "latest_finalized_block_height": "30700749",
+      "latest_finalized_block_time": "1794745412",
+      "latest_finalized_block_epoch": "37307149",
+      "current_epoch": "37307151",
+      "current_height": "30700750",
+      "current_hash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "current_time": "1794745427",
+      "syncing": false,
+      "tip_hash": "0x4444444444444444444444444444444444444444444444444444444444444444",
+      "genesis_block_hash": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "snapshot_block_height": "30698457",
+      "snapshot_block_hash": "0x1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "chain_id": "mainnet",
+    "syncing": false,
+    "block_height": 30700749,
+    "current_height": 30700750,
+    "finalized_block_time": "1794745412",
+    "block_age_seconds": 15,
+    "peer_count": 3,
+    "node_version": "4.1.4",
+    "guardian_staked": false,
+    "active_stake_wei": "0",
+    "staked_theta": 0.0,
+    "stake_sources": 0,
+    "guardian_stakes": []
+  },
+  "events": [],
+  "identity": "0x8888888888888888888888888888888888888888",
+  "components": [
+    {
+      "name": "theta",
+      "label": "Theta Guardian",
+      "version": "4.1.4",
+      "latest": "4.1.4",
+      "update_available": false,
+      "source": "https://mainnet-data.thetatoken.org/binary?os=linux&name=theta"
+    }
+  ],
+  "_note": "Captured from Theta 4.1.4 (dual P2P mode), synced and unstaked. Node identity, peer id, BLS summary, block heights and hashes replaced with placeholders."
+}

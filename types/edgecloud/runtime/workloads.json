@@ -1,0 +1,4 @@
+{
+  "platform_namespaces": ["kube-system", "gpu-operator", "monitoring"],
+  "community_platform_prefixes": ["iperf3", "wsllabeler", "gpu-benchmark"]
+}

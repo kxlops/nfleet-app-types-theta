@@ -1,0 +1,216 @@
+{
+ "captured": "Captured theta.GetBlockByHeight of a renderer contract payout block; node wallet, height, hashes and calldata replaced with placeholders.",
+ "trimmed": "BalanceChanges trimmed to 8 representative entries; raw.data and log data replaced with placeholders.",
+ "params": {
+  "height": "30978130"
+ },
+ "response": {
+  "jsonrpc": "2.0",
+  "id": 1,
+  "result": {
+   "chain_id": "mainnet",
+   "epoch": "37603785",
+   "height": "30978130",
+   "parent": "0x2222222222222222222222222222222222222222222222222222222222222222",
+   "transactions_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+   "state_hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+   "timestamp": "1796689335",
+   "proposer": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "hcc": {
+    "Votes": [
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     },
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     },
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     },
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     },
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     },
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     },
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     },
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     },
+     {
+      "Block": "0x2222222222222222222222222222222222222222222222222222222222222222",
+      "Height": 30978129,
+      "Epoch": 37603784,
+      "ID": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "Signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+     }
+    ],
+    "BlockHash": "0x2222222222222222222222222222222222222222222222222222222222222222"
+   },
+   "guardian_votes": null,
+   "elite_edge_node_votes": null,
+   "children": [
+    "0x2222222222222222222222222222222222222222222222222222222222222222"
+   ],
+   "status": 5,
+   "hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+   "transactions": [
+    {
+     "raw": {
+      "proposer": {
+       "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "0"
+       },
+       "sequence": "0",
+       "signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "outputs": [],
+      "block_height": "36978129"
+     },
+     "type": 0,
+     "hash": "0x2222222222222222222222222222222222222222222222222222222222222222",
+     "receipt": null,
+     "balance_changes": null
+    },
+    {
+     "raw": {
+      "from": {
+       "address": "0x9999999999999999999999999999999999999999",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "7460645000000000000000"
+       },
+       "sequence": "556",
+       "signature": "0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "to": {
+       "address": "0x6497c326dee33d72221d7678c57872a01476b6ad",
+       "coins": {
+        "thetawei": "0",
+        "tfuelwei": "0"
+       }
+      },
+      "gas_limit": "20000000",
+      "gas_price": "4000000000000",
+      "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+     },
+     "type": 7,
+     "hash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+     "receipt": {
+      "TxHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "Logs": [
+       {
+        "address": "0x6497c326dee33d72221d7678c57872a01476b6ad",
+        "topics": [
+         "0x2222222222222222222222222222222222222222222222222222222222222222",
+         "0x2222222222222222222222222222222222222222222222222222222222222222"
+        ],
+        "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+       }
+      ],
+      "EvmRet": "",
+      "ContractAddress": "0x6497c326dee33d72221d7678c57872a01476b6ad",
+      "GasUsed": 5687070,
+      "EvmErr": ""
+     },
+     "balance_changes": {
+      "TxHash": "0x3333333333333333333333333333333333333333333333333333333333333333",
+      "BalanceChanges": [
+       {
+        "address": "0x9999999999999999999999999999999999999999",
+        "token_type": 1,
+        "is_negative": true,
+        "delta": 7460645000000000000000
+       },
+       {
+        "address": "0x6497c326dee33d72221d7678c57872a01476b6ad",
+        "token_type": 1,
+        "is_negative": false,
+        "delta": 7460645000000000000000
+       },
+       {
+        "address": "0x6497c326dee33d72221d7678c57872a01476b6ad",
+        "token_type": 1,
+        "is_negative": true,
+        "delta": 6944000000000000000
+       },
+       {
+        "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "token_type": 1,
+        "is_negative": false,
+        "delta": 6944000000000000000
+       },
+       {
+        "address": "0x6497c326dee33d72221d7678c57872a01476b6ad",
+        "token_type": 1,
+        "is_negative": true,
+        "delta": 12851000000000000000
+       },
+       {
+        "address": "0x5555555555555555555555555555555555555555",
+        "token_type": 1,
+        "is_negative": false,
+        "delta": 12851000000000000000
+       },
+       {
+        "address": "0x6497c326dee33d72221d7678c57872a01476b6ad",
+        "token_type": 1,
+        "is_negative": true,
+        "delta": 7752000000000000000
+       },
+       {
+        "address": "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "token_type": 1,
+        "is_negative": false,
+        "delta": 7752000000000000000
+       }
+      ],
+      "EvmRet": "",
+      "ContractAddress": "0x6497c326dee33d72221d7678c57872a01476b6ad",
+      "GasUsed": 5687070,
+      "EvmErr": ""
+     }
+    }
+   ]
+  }
+ }
+}

@@ -1,0 +1,34 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+title: Theta Guardian Node settings
+type: object
+additionalProperties: false
+required: [resources, runtime, application]
+properties:
+  resources:
+    type: object
+    properties:
+      cpus: {type: number, exclusiveMinimum: 0}
+      memory_bytes: {type: integer, minimum: 536870912}
+      gpu:
+        type: object
+        properties:
+          enabled: {const: false}
+          devices: {type: array, maxItems: 0}
+      ports: {type: array, maxItems: 0}
+  runtime:
+    type: object
+    additionalProperties: false
+    required: [image, uid, gid, data_dir, pids]
+    properties:
+      image: {type: string}
+      uid: {type: integer, minimum: 1}
+      gid: {type: integer, minimum: 1}
+      data_dir: {type: [string, 'null']}
+      pids: {type: integer, minimum: 64}
+  application:
+    type: object
+    additionalProperties: false
+    required: [snapshot_endpoint]
+    properties:
+      snapshot_endpoint:
+        const: https://mainnet-data.thetatoken.org/snapshot

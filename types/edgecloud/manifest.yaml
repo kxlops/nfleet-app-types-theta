@@ -1,0 +1,402 @@
+# App Type Standard v2 (schema_version: 2). Everything above `telemetry:` is as in 0.3.20.
+schema_version: 2
+type_code: edgecloud
+version: "0.5.3"
+display_name: Theta EdgeCloud Client
+description: "Theta EdgeCloud GPU & Kubernetes compute provider container with USD job/deployment telemetry, self-healing recovery guard, and keystore backup."
+platform: linux/amd64
+requires_nfleet: "0.2.0"
+runtime_config_template: node.json.j2
+# The app's identity is the node's wallet, which the probe reports as its identity; the key is
+# 0x + the first 6 and the last 2 hex digits of it.
+identity_key:
+  source: identity
+  format: hex_6_2
+backup:
+  stop_container: false
+  auto_backup_on_deploy: true
+  ready_timeout_seconds: 300
+  include_paths:
+    - identity
+    - machine
+    - kubernetes
+    - kubelet
+    - cni
+    - .nfleet
+  exclude_paths:
+    - kubelet/pods
+    - kubelet/plugins
+    - kubelet/plugins_registry
+    - kubelet/pod-resources
+    - kubelet/device-plugins
+  required_files:
+    - identity/.edgecloud/config.yaml
+  key_checks:
+    - path: "identity/.edgecloud/key/encrypted/*"
+      format: ethereum-v3
+      password: .nfleet/secrets/node_password
+      min_count: 1
+      max_count: 1
+      identity: true
+# Everything compose.yaml.j2 asks of the host outside the container. nfleet shows this list
+# before the type is installed and refuses a compose file that asks for more, or for less.
+host_requests:
+  - capability:SYS_ADMIN            # cap_add
+  - capability:NET_ADMIN
+  - capability:SYS_RESOURCE
+  - capability:IPC_LOCK
+  - capability:SYS_PTRACE
+  - device:/dev/net/tun             # devices
+  - security:apparmor-unconfined    # security_opt
+  - security:seccomp-profile        # security_opt: runtime/seccomp.json
+  - gpu:nvidia                      # deploy.resources.reservations.devices
+  - shared-mounts                   # the rshared bind of data/kubelet (pod volume mounts)
+deployment:
+  runtime_files:
+    - start.py
+    - onboard.py
+    - observation_store.py
+    - observation_sync.py
+    - probe.py
+    - kubelet-limits.sh
+    - recovery.sh
+    - monitor.sh
+    - seccomp.json
+    - workloads.json
+  # What the container reads only when it starts. start.py is the entrypoint; it starts
+  # onboard.py on a node that is not onboarded yet and copies the three scripts into
+  # /usr/local/sbin, where systemd runs the copies. Docker reads seccomp.json when it creates
+  # the container. probe.py, observation_sync.py, observation_store.py and workloads.json are
+  # read anew by every probe run; the recovery timer also reads observation_store.py and
+  # workloads.json on every run, and the monitor timer workloads.json.
+  start_files:
+    - start.py
+    - onboard.py
+    - kubelet-limits.sh
+    - recovery.sh
+    - monitor.sh
+    - seccomp.json
+  data_directories:
+    - identity
+    - identity/.edgecloud
+    - identity/.edgecloud/key
+    - identity/.edgecloud/key/encrypted
+    - machine
+    - machine/recovery
+    - machine/monitor
+    - runtime
+    - kubelet
+    - kubernetes
+    - cni
+    - logs
+  secret_files:
+    - node_password
+  image:
+    mode: build
+    dockerfile: Dockerfile
+    files:
+      - Dockerfile
+      - boot.sh
+      - runc-wrapper.sh
+      - kubelet-limits.sh
+      - dns.sh
+      - recovery.sh
+      - recovery.service
+      - recovery.timer
+      - monitor.sh
+      - monitor.service
+      - monitor.timer
+      - shutdown.sh
+      - shutdown.service
+      - uncordon.sh
+      - uncordon.service
+tools:
+  convert:
+    cmd: [python3, tools/convert.py]
+    contract: archive-converter-v1
+    description: "Convert external EdgeCloud archives (such as edgecloud-docker .local + volumes) into nfleet backup layout"
+  market:
+    cmd: [python3, tools/market.py]
+    description: "Print Theta's candidate pool for this fleet's GPU models (shard, availability, customer and operator price), fleet nodes marked"
+admission:
+  minimum_free_bytes: 53687091200  # 50 GiB minimum free disk for nested containerd images and Kubernetes state.
+supported_overrides:
+  - resources.cpus
+  - resources.memory_bytes
+  - resources.cpuset
+  - resources.gpu.devices
+  - resources.gpu.price
+  - runtime.image
+  - runtime.data_dir
+  - runtime.pids
+  - application.dns_fallbacks
+  - application.ephemeral_storage_gib
+  - application.auto_onboard
+# Written into every app.yaml, also at the default: the storage a node has advertised to Theta
+# must not change because a later version of this type ships a different default.
+always_written_settings:
+  - application.ephemeral_storage_gib
+
+defaults:
+  resources:
+    cpus: 8.0
+    memory_bytes: 17179869184  # 16 GiB.
+    cpuset: ''
+    gpu:
+      enabled: true
+      devices: ['0']
+      price: null  # Optional USD/hr GPU rental rate override (e.g. 0.20); null preserves EdgeCloud's card-assigned rate.
+    ports: []
+  runtime:
+    image: null  # Built directly on the target host from types/edgecloud/Dockerfile.
+    uid: 0
+    gid: 0
+    data_dir: null
+    pids: 16384  # kubelet + containerd + GPU operator + ML job threads; 4096 is exhausted by one PyTorch dataloader.
+    startup_grace_seconds: 300  # compose start_period and the probe (via node.json); keep telemetry.readiness equal
+  application:
+    dns_fallbacks: "1.1.1.1 8.8.8.8"
+    ephemeral_storage_gib: 256
+    auto_onboard: true
+
+schedule:
+  in_use_profile:
+    mode: none  # Kubernetes has already promised the CPUs to the customer; see README 5.7 item 12
+
+telemetry:
+  probe_cmd: [python3, /managed/probe.py]
+  readiness:
+    startup_grace_seconds: 300
+    starting_checks:
+      - systemd_running
+      - containerd_running
+      - edgecloud_service
+      - rpc_ready
+    connecting_checks:
+      - connection_ok
+      - gpu_detected
+      - gpu_verified
+      - network_test
+      - node_ready
+    connecting_metrics:
+      gpu_allocatable:
+        min: 1
+    # Probe-derived conditions that mark a fully connected node DEGRADED (probe_warning carries the detail):
+    # VRAM held outside the node / CUDA OOM restarts, a cordoned (unschedulable) node, Memory/Disk/PID
+    # pressure, and an unreachable control plane. schedulable is not a connecting check: a failing check
+    # pins the app at CONNECTING instead. work_starved (no paid work for 48h) is not here: demand is
+    # Theta's side, so it only adds a probe_warning and the app shows WARNING while otherwise healthy.
+    # nfleet has an alert rule of its own for two of these conditions and finds them by standard slot,
+    # not by name: gpu_contention fills gpu.contended (the gpu_contention rule) and work_starved fills
+    # work.starved (its warning is added to the no_paid_work alert when income[].expected_within opts in).
+    # pod_eviction_churn: kubelet keeps evicting customer pods Theta keeps re-creating (a pod template
+    # this node cannot run); the pod holds the GPU, so the node earns nothing while reading "busy".
+    degraded_when:
+      gpu_contention:
+        equals: "true"
+      gpu_mounts_stale:
+        equals: "true"
+      ondemand_pod_crashloop:
+        equals: "true"
+      pod_eviction_churn:
+        equals: "true"
+      schedulable:
+        equals: "false"
+      node_under_pressure:
+        equals: "true"
+      control_plane_ok:
+        equals: "false"
+  # The identity is the node's wallet: the address Theta pays.
+  identity: {label: Wallet, link: "https://explorer.thetatoken.org/account/{value}"}
+  # Every value is sent as its source reports it. Theta gives a USD amount as decimal text in
+  # USD ("0.007", "14.449165": 3 to 6 decimals, no smallest unit), so a USD figure is that
+  # number, not rounded. Theta gives a price as a whole number of 1/10,000 USD an hour and a
+  # balance in wei: those are sent as the whole number, and scale: says where the decimal point
+  # goes. A time is RFC 3339 in UTC.
+  # The source's own answer is kept beside the figures read from it, as a payload.
+  metrics:
+    # The node.
+    - {name: schedulable, label: Accepts new jobs, description: "The Kubernetes node is not cordoned (spec.unschedulable); while No, EdgeCloud sends it no new job and the app is degraded", nature: state, expected: true}
+    - {name: node_ready, label: Kubernetes node ready, description: The node's Ready condition is True, nature: state, expected: true}
+    - {name: rpc_ready, label: EdgeCloud RPC, description: "The client's RPC inside the container (127.0.0.1:9545) answered, or a fresh answer of it was reused", nature: state, expected: true}
+    - {name: machine_id, label: Machine ID, description: The 32-character id of the node at Theta EdgeCloud, nature: fact, link: "https://controller.thetaedgecloud.com/community/node-spec?nodes={value}"}
+    - {name: shard, label: Shard, description: "The EdgeCloud cluster the node is in (the node's label onthetaedgecloud.com/shard, else from the control plane's host name)", nature: fact}
+    - {name: gpu_model, label: GPU model, description: The GPU the node advertises (the node's label nvidia.com/gpu.product), nature: fact}
+    - {name: node_location, label: Location, description: "Country and province on the Kubernetes node (onthetaedgecloud.com/country and province)", nature: fact}
+    - {name: control_plane_host, label: Control plane host, description: Host name of the EdgeCloud Kubernetes control plane the node talks to, nature: fact}
+    - {name: status_reported, label: EdgeCloud status as reported, description: "edgecloud.GetStatus, unchanged, without its two lists of recent jobs and deployments: each of those is sent as an event with its own record", form: payload}
+
+    # Work: customer pods, and the jobs and deployments in the node's own ledger.
+    - {name: active_jobs, label: Active workloads, description: Customer pods running on the node now, nature: reading, word: pods, across: sum, standard: work.active, section: workload}
+    - {name: jobs_total, label: Completed jobs, description: "Jobs in the node's own ledger (observations.sqlite3), each once", nature: total, word: jobs, standard: work.completed_total, section: workload}
+    - {name: deployments_total, label: Deployments, description: "Deployment segments in the node's own ledger, each once", nature: total, word: deployments, section: workload}
+    - {name: latest_service, label: Latest service, description: The service of the newest job in the ledger, nature: reading, form: text, section: workload}
+    - {name: active_workload_pod, label: Active pod, description: "The customer pods running now, as namespace/name; idle when there is none", nature: reading, form: text, section: workload}
+    - {name: last_paid_job_at, label: Last paid job, description: Time of the newest job or deployment in the ledger that paid more than 0, nature: reading, form: time, across: lowest, section: workload}
+    - {name: hours_since_paid_job, label: Time since paid job, description: "Hours from the last paid job to the probe's run", nature: reading, unit: h, decimals: 1, across: highest, section: workload}
+    - {name: work_starved, label: Work starved, description: "Customer pods are scheduled and nothing paid completed for 48 hours: a warning, not degraded", nature: state, expected: false, standard: work.starved, section: workload}
+    - {name: ondemand_pod_restarts, label: On-demand restarts, description: The highest container restart count among the on-demand pods on the node, nature: reading, word: restarts, across: highest, section: workload}
+    - {name: ondemand_pod_crashloop, label: On-demand crashloop, description: "An on-demand pod keeps failing to start for a reason other than GPU memory (StartError, CrashLoopBackOff); the app is degraded", nature: state, expected: false, section: workload}
+    - {name: ondemand_pod_last_error, label: On-demand last error, description: "The GPU out-of-memory line, or the start error, of the last on-demand pod that failed; empty when none did", nature: reading, form: text, section: workload}
+    - {name: evicted_pods_30m, label: Evicted pods (30 min), description: Customer pods kubelet evicted on the node in the last 30 minutes, nature: reading, word: pods, across: highest, section: workload}
+    - {name: pod_eviction_churn, label: Eviction churn, description: "3 or more customer pods evicted in 30 minutes while Theta keeps re-creating them: a pod this node cannot run holds the GPU; the app is degraded", nature: state, expected: false, section: workload}
+    - {name: evicting_workload, label: Evicting workload, description: "The ReplicaSet or app whose pods keep being evicted; empty without churn", nature: reading, form: text, section: workload}
+    - {name: last_eviction_reason, label: Last eviction reason, description: "Kubernetes' message on the pod evicted last in those 30 minutes; empty when none was", nature: reading, form: text, section: workload}
+    - {name: last_eviction_at, label: Last eviction, description: When the pod evicted last in those 30 minutes was evicted, nature: reading, form: time, across: highest, section: workload}
+
+    # What the node earned. Pending is Theta's own figure of what it has not paid yet; the
+    # ledger's total is this app's own sum of every job and deployment it recorded, kept to
+    # check the rewards nfleet stores against.
+    - {name: pending_usd, label: Pending, description: "What Theta reports as earned and not yet paid (pending_reward_usd), as Theta gives it", nature: reading, word: USD, decimals: 4, across: sum, as_of: pending_as_of, section: wallet}
+    - {name: pending_jobs_usd, label: Jobs, description: The part of pending that is from jobs, nature: reading, word: USD, decimals: 4, across: sum, part_of: pending_usd, as_of: pending_as_of, section: wallet}
+    - {name: pending_deployments_usd, label: Deployments, description: The part of pending that is from deployments, nature: reading, word: USD, decimals: 4, across: sum, part_of: pending_usd, as_of: pending_as_of, section: wallet}
+    - {name: pending_as_of, label: Pending as of, description: "Empty while pending is Theta's answer of this run (or of the last two minutes); else the time of the answer the figures are held from", nature: reading, form: time, section: wallet}
+    - {name: pending_reported, label: Pending as reported, description: "Theta's pending_reward_usd answer for this wallet and machine, unchanged", form: payload, section: wallet}
+    - {name: recorded_total_usd, label: Earned in the node's own ledger, description: "This app's own sum of the rewards of every job and deployment in its ledger, also from before nfleet watched it. A check on the rewards nfleet stores: both rise by the same amount", nature: total, word: USD, decimals: 4, section: wallet}
+    - {name: price_hr, label: GPU rate, description: "The hourly GPU price the node asks (edgecloud.GetStatus price_hr, in 1/10,000 USD); set from resources.gpu.price when that is given", nature: reading, word: USD/hr, decimals: 4, scale: 4, across: average, section: wallet}
+    - {name: price_warning, label: Price warning, description: "Why the probe could not set the configured GPU price; empty when there is nothing to warn about", nature: reading, form: text, section: wallet}
+    - {name: wallet_tfuelwei, label: Wallet TFUEL, description: "The wallet's TFUEL on chain (theta.GetAccount); a wallet two apps share is counted once", nature: reading, word: TFUEL, decimals: 4, scale: 18, across: once_per_identity, as_of: wallet_as_of, section: wallet}
+    - {name: wallet_thetawei, label: Wallet THETA, description: The wallet's THETA on chain, nature: reading, word: THETA, decimals: 4, scale: 18, across: once_per_identity, as_of: wallet_as_of, section: wallet}
+    - {name: wallet_as_of, label: Wallet balances as of, description: "Empty while the balances are the chain's answer of the last minute; else the time of the answer they are held from", nature: reading, form: time, section: wallet}
+    - {name: wallet_account_reported, label: Wallet account as reported, description: "theta.GetAccount for the wallet, unchanged; null while the chain knows no such account", form: payload, section: wallet}
+    - {name: eenp_staked, label: EENP staked, description: The wallet has an Elite Edge Node stake (the explorer's hasEenpStake), nature: state, section: wallet}
+
+    # Theta's market: the public candidate pool and the controller's record of this node.
+    - name: candidate_pool_state
+      label: Candidate pool
+      description: "Whether the machine is in Theta's public candidate pool (community/nodes). In order: listed (in the pool and available for new deployments), rented (off the pool because a customer deployment occupies the node), and relisting (off the pool for under 15 minutes since last listed or rented while Theta refreshes the node). Marked: unlisted (off the pool for 15 minutes or more with no customer deployment)"
+      nature: state
+      form: text
+      expected: [listed, rented, relisting]
+      labels:
+        listed: In pool
+        rented: Rented
+        relisting: Re-listing
+        unlisted: Not in pool
+      section: market
+    - {name: candidate_listed, label: In candidate pool, description: "The machine is listed in Theta's public candidate pool (community/nodes)", nature: state, section: market}
+    - {name: controller_price_hr, label: Controller spec price, description: "The hourly price in Theta's record of the node (node-spec PriceHr, in 1/10,000 USD)", nature: reading, word: USD/hr, decimals: 4, scale: 4, across: average, section: market}
+    - {name: controller_spec_drift, label: Controller against Kubernetes, description: "in_sync, or where Theta's record of the node differs from the node itself: the price, the storage", nature: reading, form: text, section: market}
+    - {name: controller_spec_reported, label: Controller spec as reported, description: "Theta's node-spec record of this machine, unchanged; empty while Theta has none", form: payload, section: market}
+
+    # The GPU and what the Kubernetes node advertises. The four client_gpu figures are
+    # nvidia-smi inside this container; nfleet measures the host's GPUs itself, on Resources.
+    - {name: gpu_allocatable, label: Allocatable GPUs, description: GPUs the Kubernetes node offers (nvidia.com/gpu), nature: reading, word: GPUs, across: sum, section: compute}
+    - {name: gpu_contention, label: GPU contention, description: "GPU memory is held outside the node, or an on-demand pod lately died of GPU out-of-memory; the app is degraded", nature: state, expected: false, standard: gpu.contended, section: compute}
+    - {name: gpu_mounts_stale, label: Stale GPU mounts, description: "The host's NVIDIA driver files were replaced under this container; pods cannot start until the host restarts; the app is degraded", nature: state, expected: false, section: compute}
+    - {name: gpu_memory_external_mib, label: GPU memory held outside, description: "GPU memory in use that no pod of this node accounts for (best effort)", nature: reading, unit: MiB, across: highest, section: compute}
+    - {name: client_gpu_utilization_pct, label: GPU utilisation in the container, description: "nvidia-smi inside the container, averaged over the GPUs it was given", nature: reading, unit: "%", across: average, section: compute}
+    - {name: client_gpu_memory_used_mib, label: GPU memory used in the container, description: "nvidia-smi inside the container, added over its GPUs", nature: reading, unit: MiB, across: sum, section: compute}
+    - {name: client_gpu_memory_total_mib, label: GPU memory in the container, description: "nvidia-smi inside the container, added over its GPUs", nature: reading, unit: MiB, across: sum, section: compute}
+    - {name: client_gpu_temp_c, label: GPU temperature in the container, description: "nvidia-smi inside the container, the hottest of its GPUs", nature: reading, unit: "°C", across: highest, section: compute}
+    - {name: k8s_host_gpu_state, label: Host GPU state at Theta, description: "The node's label onthetaedgecloud.com/host-gpu-state as Theta's agent sets it (clear, busy, unknown)", nature: state, form: text, section: compute}
+    - {name: k8s_host_gpu_reason, label: Host GPU state reason, description: "The node's label onthetaedgecloud.com/host-gpu-reason; empty when the node has none", nature: reading, form: text, section: compute}
+    - {name: k8s_cpu_allocatable, label: Allocatable CPU, description: CPU cores the Kubernetes node offers, nature: reading, word: cores, decimals: 2, across: sum, section: compute}
+    - {name: k8s_memory_allocatable_gib, label: Allocatable memory, description: Memory the Kubernetes node offers, nature: reading, unit: GiB, across: sum, section: compute}
+    - {name: k8s_storage_allocatable_gib, label: Allocatable storage, description: Ephemeral storage the Kubernetes node offers, nature: reading, unit: GiB, across: sum, section: compute}
+    - {name: download_speed_mbps, label: Download speed, description: "Theta's network test on the node (onthetaedgecloud.com/download-speed-mbps)", nature: reading, unit: Mbit/s, across: average, section: compute}
+    - {name: upload_speed_mbps, label: Upload speed, description: "Theta's network test on the node (onthetaedgecloud.com/upload-speed-mbps)", nature: reading, unit: Mbit/s, across: average, section: compute}
+    - {name: k8s_node_reported, label: Kubernetes node as reported, description: "The node object's taints, pressure conditions, allocatable and capacity quantities and its nvidia.com and onthetaedgecloud.com labels, unchanged", form: payload, section: compute}
+
+    # Health and the container's own guards.
+    - name: recovery_reason
+      label: Recovery status
+      description: "The recovery guard's word for its last run (recovery.sh), or initializing before its first. In order: healthy, and active_workload (a repair waits for a customer pod to end). Every other word is marked"
+      nature: state
+      form: text
+      expected: [healthy, active_workload]
+      labels:
+        healthy: Healthy
+        active_workload: Waiting for a workload to end
+        initializing: Initializing
+        checks_pending: Checks pending
+        disk_pressure: Disk pressure
+        api_unavailable: Kubernetes API unavailable
+        node_missing: Node missing
+        node_response_invalid: Node answer not readable
+        cooldown: Cooling down
+        budget_exhausted: Repair budget used up
+        intentionally_stopped: Stopped on purpose
+        service_failed: Service failed
+        service_restarting: Service restarting
+        restart_failed: Restart failed
+        sandbox_stop_failed: Pod sandbox did not stop
+        runtime_unknown: Workloads not readable
+        cni_converging: Pod network converging
+        cni_invalid: Pod network not valid
+        subnet_unsupported: Pod subnet not supported
+        identity_invalid: Node identity not valid
+        state_invalid: Guard state not readable
+      section: diagnostics
+    - {name: recovery_budget_used, label: Repairs (24 h), description: "Automatic repairs in the last 24 hours, out of 6", nature: reading, word: repairs, across: highest, section: diagnostics}
+    - {name: monitor_alerts, label: Monitor alerts, description: "What the container's monitor raises (prolonged_unhealthy, recovery_status_stale, recovery_budget_exhausted, monitor_state_invalid), or none", nature: reading, form: text, section: diagnostics}
+    - {name: control_plane_ok, label: Control plane reachable, description: "HTTPS from inside the container to the EdgeCloud control plane works; while No the app is degraded", nature: state, expected: true, section: diagnostics}
+    - {name: control_plane_latency_ms, label: Control plane latency, nature: reading, unit: ms, across: average, section: diagnostics}
+    - {name: dns_latency_ms, label: DNS latency, description: Lookup of the control plane's name, nature: reading, unit: ms, across: average, section: diagnostics}
+    - {name: node_under_pressure, label: Under pressure, description: "A Kubernetes MemoryPressure, DiskPressure or PIDPressure condition is True; the app is degraded", nature: state, expected: false, section: diagnostics}
+    - {name: node_pressure, label: Node pressure, description: "The pressure conditions that are True, or none", nature: reading, form: text, section: diagnostics}
+    - {name: disk_pressure, label: Disk pressure, description: The node's DiskPressure condition is True, nature: state, expected: false, section: diagnostics}
+    - {name: node_taints, label: Node taints, description: "The node's taints as key:effect, or none", nature: reading, form: text, section: diagnostics}
+    - {name: cordoned_since, label: Cordoned since, description: "When the unschedulable taint was added; empty while the node accepts jobs", nature: reading, form: time, section: diagnostics}
+    - {name: cordoned_hours, label: Cordoned for, description: "Hours the node has been cordoned; empty while it accepts jobs", nature: reading, unit: h, decimals: 2, across: highest, section: diagnostics}
+    - {name: restart_cordon_seconds, label: Cordoned after restart, description: "How long the node stayed cordoned across the last container restart before the cordon was lifted", nature: reading, unit: s, across: highest, section: diagnostics}
+    - {name: last_restart_uncordon_at, label: Last uncordon, description: When the cordon of the last container restart was lifted, nature: reading, form: time, section: diagnostics}
+    - {name: uptime_seconds, label: Container uptime, nature: reading, unit: s, across: average, section: diagnostics}
+    - {name: rpc_latency_ms, label: RPC latency, description: "Time of the EdgeCloud RPC call of this run; 0 when a fresh answer was reused", nature: reading, unit: ms, across: average, section: diagnostics}
+    - {name: probe_duration_ms, label: Probe duration, nature: reading, unit: ms, across: average, section: diagnostics}
+    - {name: probe_source, label: Probe source, description: "Where the status of this run came from. In order: live_rpc, and sqlite_fresh_cache (an answer under 45 seconds old, reused). Marked: sqlite_cache and recovery_cache (the RPC did not answer) and unavailable", nature: state, form: text, expected: [live_rpc, sqlite_fresh_cache], labels: {live_rpc: Live answer, sqlite_fresh_cache: Answer under 45 s old, sqlite_cache: Last stored answer, recovery_cache: Recovery guard's file, unavailable: No status}, section: diagnostics}
+    - {name: store_warning, label: Ledger warning, description: "Why the probe could not open or write its own ledger; empty when there is nothing to warn about", nature: reading, form: text, section: diagnostics}
+  events:
+    # One job, or one deployment segment, of the node's own ledger. The probe sends it again
+    # under the same id when Theta's record of it changes (a running deployment earns more),
+    # so nfleet keeps one per id and counts its reward once, at its highest. reward_usd is
+    # Theta's own decimal text; Theta's record is beside the fields, under source.
+    - name: job_completed
+      label: Job or deployment paid
+      deduplicate: true
+      amount: reward_usd
+      fields:
+        - {name: reward_usd, label: Reward, word: USD, decimals: 4}
+        - {name: worker, label: Kind, form: text}
+        - {name: service, label: Service, form: text}
+        - {name: status, label: Status, form: text}
+    # The cordon the container's shutdown set was lifted after a restart.
+    - name: node_uncordoned_after_restart
+      label: Uncordoned after a restart
+      fields:
+        - {name: cordoned_seconds, label: Cordoned for, unit: s}
+        - {name: seconds_after_boot, label: After boot, unit: s}
+        - {name: by, label: Lifted by, form: text}
+  # What the node earned is the sum of its jobs' and deployments' rewards, each once. The
+  # ledger's own total stands beside it, and pending is what Theta has not paid yet. Theta pays
+  # in TFUEL to the wallet and reports no payout the probe can read, so there is no earnings check.
+  income:
+    - id: earned
+      label: Earned
+      event: job_completed
+      total: recorded_total_usd
+      pending: pending_usd
+      note: "Rewards as Theta lists them for each job and deployment, in USD. Theta pays them out in TFUEL; a payout is not reported here."
+  view:
+    icon: "☁"
+    headline: [schedulable, candidate_pool_state, price_hr, last_paid_job_at]
+    columns: [schedulable, shard, gpu_model, price_hr, candidate_pool_state, controller_spec_drift, deployments_total]
+    sections:
+      - id: workload
+        title: Workloads and jobs
+        figures: [latest_service, active_workload_pod, deployments_total, hours_since_paid_job, evicted_pods_30m, ondemand_pod_restarts]
+      - id: market
+        title: Theta market and candidate pool
+        figures: [candidate_pool_state, candidate_listed, controller_price_hr, controller_spec_drift]
+      - id: compute
+        title: GPU and advertised capacity
+        figures: [gpu_allocatable, k8s_host_gpu_state, gpu_memory_external_mib, k8s_cpu_allocatable, k8s_memory_allocatable_gib, k8s_storage_allocatable_gib]
+      - id: diagnostics
+        title: Health and diagnostics
+        figures: [recovery_reason, recovery_budget_used, node_ready, control_plane_ok, monitor_alerts, restart_cordon_seconds]
+        events: [node_uncordoned_after_restart]
+      - id: wallet
+        title: Wallet and rate
+        tab: earnings
+        figures: [price_hr, wallet_tfuelwei, wallet_thetawei, eenp_staked]
+        identities: [wallet_tfuelwei, pending_usd]
