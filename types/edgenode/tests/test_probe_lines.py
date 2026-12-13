@@ -451,7 +451,7 @@ class ProbeLineTests(unittest.TestCase):
         # The launcher's release, from the captured answer of Docker Hub.
         (component,) = line["components"]
         self.assertEqual((component["name"], component["version"], component["latest"], component["update_available"]),
-                         ("edgelauncher", "v1.4.0", "v1.4.4", True))
+                         ("edgelauncher", "v1.4.4", "v1.4.4", False))
 
     def test_the_staked_line_is_what_theta_reported(self):
         line = lines()["staked"]

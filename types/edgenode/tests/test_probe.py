@@ -962,10 +962,21 @@ class LauncherReleaseComponentTests(ProbeCase):
         self.assertEqual(old["version"], "v1.3.3")
         self.assertTrue(old["update_available"])
 
-        # Offline before first fetch: pinned v1.4.0 digest still resolves its installed version cleanly.
+        # Offline before first fetch: pinned v1.4.0 and v1.4.4 digests resolve their installed versions cleanly.
         offline = probe.launcher_component(self.PINNED_IMAGE, {})
         self.assertEqual(offline["version"], "v1.4.0")
         self.assertNotIn("latest", offline)
+        offline_v144 = probe.launcher_component(self.V144_IMAGE, {})
+        self.assertEqual(offline_v144["version"], "v1.4.4")
+        self.assertNotIn("latest", offline_v144)
+
+        # v1.4.4 relocates the Go edgecore binary to /opt/edge-node/original/edgecore behind a Python wrapper.
+        v144_running = (RUNNING - {"/usr/bin/edgecore"}) | {"/opt/edge-node/original/edgecore"}
+        res_v144 = probe.observe({**SETTINGS, "image": self.V144_IMAGE}, running=v144_running,
+                                 query=query_recovered, collect_extended=False, state_path=self.state_file)
+        self.assertTrue(res_v144["checks"]["core"])
+        self.assertTrue(res_v144["ready"])
+        self.assertEqual(res_v144["components"][0]["version"], "v1.4.4")
 
         # Third-party image override is reported without claiming upstream Docker Hub updates.
         custom = probe.launcher_component("ghcr.io/example/custom-edge:1.0", rel)

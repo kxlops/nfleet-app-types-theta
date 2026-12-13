@@ -20,8 +20,8 @@
    "latest": "v1.4.4",
    "name": "edgelauncher",
    "source": "docker:thetalabsorg/edgelauncher_mainnet",
-   "update_available": true,
-   "version": "v1.4.0"
+   "update_available": false,
+   "version": "v1.4.4"
   }
  ],
  "events": [

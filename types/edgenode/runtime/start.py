@@ -41,6 +41,9 @@ import anycast_db
 CONFIG = Path('/edgelauncher/data/mainnet')
 WORKERS = {'encoder': 'edgeEncoder', 'renderer': 'edgeRenderer',
            'lavita': 'lavita', 'fedml': 'fedml'}
+# Starting in edgelauncher_mainnet v1.4.4, /usr/bin/edgecore is a Python supervisor wrapper
+# that spawns the relocated Go binary at /opt/edge-node/original/edgecore.
+CORE_BINARIES = frozenset({'/usr/bin/edgecore', '/bin/edgecore', '/opt/edge-node/original/edgecore'})
 WORKER_BINARIES = {'launcher': '/usr/bin/edgelauncher', 'anycast': '/usr/bin/anycast',
                    'core': '/usr/bin/edgecore', 'encoder': '/usr/bin/edgeencoder',
                    'renderer': '/usr/bin/edgerenderer'}
@@ -87,6 +90,12 @@ def processes(proc=Path('/proc')):
         except (OSError, IndexError):
             continue
     return names
+
+
+def binary_alive(binary, alive):
+    if binary in CORE_BINARIES:
+        return bool(CORE_BINARIES & alive)
+    return binary in alive
 
 
 def expected_workers(settings):
@@ -393,7 +402,7 @@ def supervise(child, expected, running=processes, startup_grace=120,
             return code
         now = clock()
         alive = running()
-        if all(binary in alive for binary in expected.values()):
+        if all(binary_alive(binary, alive) for binary in expected.values()):
             all_up_since = now if all_up_since is None else all_up_since
             if now - all_up_since >= healthy_after and (state.get('series') or state.get('holding')):
                 state.pop('series', None)
@@ -403,7 +412,7 @@ def supervise(child, expected, running=processes, startup_grace=120,
         else:
             all_up_since = None
         for name, binary in expected.items():
-            if binary in alive:
+            if binary_alive(binary, alive):
                 seen.add(name)
                 missing_since.pop(name, None)
                 continue

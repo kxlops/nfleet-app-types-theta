@@ -1,7 +1,7 @@
 # Edge Node native runtime defaults and offline settings.
 schema_version: 2
 type_code: edgenode
-version: "1.6.2"
+version: "1.6.3"
 requires_nfleet: "0.2.0"
 display_name: Theta Edge Node
 description: "Compute earnings, TFUEL stake and shared staking-wallet receipts."
@@ -92,8 +92,8 @@ defaults:
       devices: []           # Explicit device IDs required when enabled; never "all".
 
   runtime:
-    image: thetalabsorg/edgelauncher_mainnet@sha256:26860ff19589e468aedfffd9cdd1dd694375590f1f1a8cb20ca829e05daee7dc
-    image_id: sha256:64ab51d357680d2312e6d36406734bb08b293dcddbe28ccdcd907f331882fecb
+    image: thetalabsorg/edgelauncher_mainnet@sha256:ad587ffbc52564df61fdde5e66293f9661d7f8df9161ee47ddadedbb006fe540
+    image_id: sha256:e9d2d05893f056f9b7e8f75106d7cbfe87496f0d143fbb36843d5b9d80c0f85e
     uid: 1000
     gid: 1000
     data_dir: null   # Default: computer installation root / node ID / data.

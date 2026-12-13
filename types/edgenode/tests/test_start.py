@@ -161,6 +161,13 @@ class SupervisorTests(unittest.TestCase):
         self.assertEqual(child.signals, [])
         self.assertGreaterEqual(timeline.polls, 6)
 
+    def test_v144_relocated_edgecore_binary_is_recognized_by_supervisor(self):
+        v144_all = (ALL - {'/usr/bin/edgecore'}) | {'/opt/edge-node/original/edgecore'}
+        result, child, timeline = run(self.module, [v144_all], exits_at=100, code=0)
+        self.assertEqual(result, 0)
+        self.assertEqual(child.signals, [])
+        self.assertGreaterEqual(timeline.polls, 6)
+
     def test_worker_that_dies_after_being_seen_restarts_the_container(self):
         snapshots = [ALL, ALL] + [ALL - {'/usr/bin/edgecore'}]
         events_path = Path(tempfile.mkdtemp()) / 'supervisor_events.json'

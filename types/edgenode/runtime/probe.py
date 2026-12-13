@@ -44,8 +44,8 @@ import payouts
 import recover
 import staking
 
-from start import (CONFIG, SUPERVISOR_EVENTS, SUPERVISOR_STATE, application, boot_moment,  # noqa: F401
-                   ensure_encoder_data_path, load_state as load_supervisor_state, processes)
+from start import (CONFIG, SUPERVISOR_EVENTS, SUPERVISOR_STATE, application, binary_alive,  # noqa: F401
+                   boot_moment, ensure_encoder_data_path, load_state as load_supervisor_state, processes)
 
 STATE_FILE = Path('/node-state/telemetry_state.json')
 PARTNER_RPC_URL = 'https://theta-bridge-wallet-partner.thetatoken.org/rpc'
@@ -102,6 +102,7 @@ LAUNCHER_RELEASE_RETRY_SECONDS = 1800
 LAUNCHER_RELEASE_DEADLINE_SECONDS = 5.0
 KNOWN_LAUNCHER_DIGESTS = {
     'sha256:26860ff19589e468aedfffd9cdd1dd694375590f1f1a8cb20ca829e05daee7dc': 'v1.4.0',
+    'sha256:ad587ffbc52564df61fdde5e66293f9661d7f8df9161ee47ddadedbb006fe540': 'v1.4.4',
 }
 
 
@@ -1328,7 +1329,7 @@ def observe(settings, running=None, query=rpc, collect_extended=False, state_pat
     for worker in ('encoder', 'renderer'):
         if settings['workers'][worker]:
             expected[worker] = '/usr/bin/edge' + worker
-    checks = {name: binary in running for name, binary in expected.items()}
+    checks = {name: binary_alive(binary, running) for name, binary in expected.items()}
     all_procs_running = all(checks.values())
 
     now_ts = int(time.time())

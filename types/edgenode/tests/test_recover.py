@@ -986,6 +986,11 @@ class RestartTests(unittest.TestCase):
             scoped = recover.read_established_peers(proc)
             self.assertEqual(scoped, ["3.20.109.241:21000", "8.8.8.8:40011"])
 
+            # v1.4.4 relocated binary path /opt/edge-node/original/edgecore is scoped identically.
+            (proc / "29" / "exe").unlink()
+            os.symlink("/opt/edge-node/original/edgecore", proc / "29" / "exe")
+            self.assertEqual(recover.read_established_peers(proc), ["3.20.109.241:21000", "8.8.8.8:40011"])
+
             # Bounded cap and save/load round-trip (empty write never wipes existing cache).
             self.assertEqual(recover.read_established_peers(proc, limit=1), ["3.20.109.241:21000"])
             self.assertTrue(recover.save_good_peers(proc, scoped + ["10.0.0.1:21000"], T0))

@@ -6,6 +6,15 @@ and the archive with its SHA-256. nfleet installs the same archive from the cata
 
 This file is not part of any package, so editing it changes no type's version.
 
+## edgenode 1.6.3
+
+- Updated the pinned `thetalabsorg/edgelauncher_mainnet` container image from `v1.4.0` to `v1.4.4`
+  (Blender 4.4.3 renderer runtime with `BLENDER_EEVEE_NEXT` / `cyclesDevice: AUTO` fallback and
+  upstream `edgecore` 0-peer bootstrap supervisor).
+- Updated process supervision, readiness probes, and P2P socket scoping (`runtime/start.py`,
+  `runtime/probe.py`, `runtime/recover.py`) to recognize the relocated `/opt/edge-node/original/edgecore`
+  binary alongside `/usr/bin/edgecore`, and added the `v1.4.4` digest to `KNOWN_LAUNCHER_DIGESTS`.
+
 ## edgenode 1.6.2
 
 - Added `title` and `description` metadata to `resources.memory_bytes` and `runtime.pids` in

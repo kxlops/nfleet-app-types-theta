@@ -130,7 +130,7 @@ FAULT_WORDS = {
 
 _EXCLUDED_REMOTE_PORTS = frozenset({0, 80, 443})
 _EXCLUDED_LOCAL_PORTS = frozenset({40011, 17888, 17935, 17936, 15888})
-_EDGECORE_EXES = frozenset({'/usr/bin/edgecore', '/bin/edgecore'})
+_EDGECORE_EXES = frozenset({'/usr/bin/edgecore', '/bin/edgecore', '/opt/edge-node/original/edgecore'})
 
 
 def _utc(ts):
@@ -400,9 +400,10 @@ def parse_public_peer_addr(addr):
 def _edgecore_socket_inodes(proc):
     """Return `(has_pid_dirs, found_edgecore, inodes_or_None)`.
 
-    When `proc` contains numeric PID directories (a real /proc), locate `/usr/bin/edgecore` or
-    `/bin/edgecore` and collect its socket inodes so non-edgecore sockets (anycast, workers, host
-    processes during tests) are never captured. If an edgecore PID exists but its fd/ directory
+    When `proc` contains numeric PID directories (a real /proc), locate `/usr/bin/edgecore`,
+    `/bin/edgecore`, or `/opt/edge-node/original/edgecore` and collect its socket inodes so
+    non-edgecore sockets (anycast, workers, host processes during tests) are never captured. If an
+    edgecore PID exists but its fd/ directory
     cannot be read due to permissions, `inodes` is None so the caller falls back to port/IP
     filtering on /proc/net/tcp. When `proc` has no numeric PID directories (minimal fixture),
     return `(False, False, None)` to parse net/tcp directly."""
