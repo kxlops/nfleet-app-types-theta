@@ -1,7 +1,7 @@
 # Theta mainnet Guardian Node. Written for App Type Standard v2 (schema_version: 2).
 schema_version: 2
 type_code: guardian
-version: "0.3.1"
+version: "0.3.2"
 # The oldest nfleet that loads this type; the catalog lists it as min_nfleet, and an older nfleet
 # skips this version.
 requires_nfleet: "0.2.0"

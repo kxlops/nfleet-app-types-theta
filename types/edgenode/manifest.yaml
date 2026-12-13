@@ -1,7 +1,7 @@
 # Edge Node native runtime defaults and offline settings.
 schema_version: 2
 type_code: edgenode
-version: "1.6.1"
+version: "1.6.2"
 requires_nfleet: "0.2.0"
 display_name: Theta Edge Node
 description: "Compute earnings, TFUEL stake and shared staking-wallet receipts."

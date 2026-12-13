@@ -20,7 +20,12 @@ properties:
         properties:
           enabled: {const: true}  # a GPU-less EdgeCloud node can never become ready
           devices: {type: array, items: {type: string, minLength: 1}}
-          price: {type: [number, 'null'], minimum: 0.0001, maximum: 1000}
+          price:
+            title: GPU rental price (USD/hr)
+            description: Optional USD/hr GPU rental rate override synced to EdgeCloud when set; null preserves EdgeCloud's card-assigned default rate.
+            type: [number, 'null']
+            minimum: 0.0001
+            maximum: 1000
       ports: {type: array, maxItems: 0}  # nothing is published; Kilo reaches the control plane outbound
   runtime:
     type: object
@@ -31,13 +36,32 @@ properties:
       uid: {const: 0}  # systemd is PID 1
       gid: {const: 0}
       data_dir: {type: [string, 'null']}
-      pids: {type: integer, minimum: 512, maximum: 65536}
+      pids:
+        title: Process limit (PIDs)
+        description: Maximum processes and threads inside the container (default 16384 for nested systemd, containerd, kubelet, GPU operator, and ML job dataloaders).
+        type: integer
+        minimum: 512
+        maximum: 65536
       startup_grace_seconds: {type: integer, minimum: 60}
   application:
     type: object
     additionalProperties: false
     required: [dns_fallbacks, ephemeral_storage_gib, auto_onboard]
     properties:
-      dns_fallbacks: {type: string}
-      ephemeral_storage_gib: {type: integer, minimum: 20, maximum: 4096}
-      auto_onboard: {type: boolean}
+      dns_fallbacks:
+        title: Fallback DNS servers
+        description: Space-separated upstream DNS server IP addresses passed as EDGECLOUD_DNS_FALLBACKS for nested Kubernetes pods.
+        type: string
+      ephemeral_storage_gib:
+        title: Ephemeral storage (GiB)
+        description: >-
+          Advertised Kubernetes ephemeral storage capacity in GiB passed to kubelet alongside the
+          50 GiB deploy-time admission.minimum_free_bytes check. Always written in app.yaml so type
+          default updates do not alter advertised storage on existing nodes.
+        type: integer
+        minimum: 20
+        maximum: 4096
+      auto_onboard:
+        title: Auto-onboard on first boot
+        description: Whether the container entrypoint automatically runs EdgeCloud onboarding when no onboarded node state exists yet.
+        type: boolean

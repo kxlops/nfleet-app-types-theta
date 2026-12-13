@@ -1701,7 +1701,7 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
 
         doc = yaml.safe_load((TYPE_DIR / "manifest.yaml").read_text(encoding="utf-8"))
         self.assertEqual(doc["schema_version"], 2)
-        self.assertEqual(doc["version"], "0.5.3")
+        self.assertEqual(doc["version"], "0.5.4")
         self.assertEqual(doc["requires_nfleet"], "0.2.0")
         self.assertEqual(doc["tools"]["convert"]["contract"], "archive-converter-v1")
         self.assertNotIn("profiles_dir", doc["tools"]["convert"])

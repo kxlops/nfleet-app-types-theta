@@ -8,7 +8,11 @@ properties:
     type: object
     properties:
       cpus: {type: number, exclusiveMinimum: 0}
-      memory_bytes: {type: integer, minimum: 536870912}
+      memory_bytes:
+        title: Memory limit (bytes)
+        description: Maximum RAM allocated to the Theta Guardian Node container, in bytes (16 GiB default for mainnet chain state; 512 MiB schema floor).
+        type: integer
+        minimum: 536870912
       gpu:
         type: object
         properties:

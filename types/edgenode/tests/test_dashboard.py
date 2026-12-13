@@ -142,7 +142,7 @@ class DashboardTests(unittest.TestCase):
 
     def test_manifest_v2_version_and_strict_contract_keys(self):
         self.assertEqual(self.manifest['schema_version'], 2)
-        self.assertEqual(self.manifest['version'], '1.6.1')
+        self.assertEqual(self.manifest['version'], '1.6.2')
         self.assertEqual(self.manifest['requires_nfleet'], '0.2.0')
         self.assertEqual(self.manifest['tools']['convert']['contract'], 'archive-converter-v1')
         self.assertNotIn('profiles_dir', self.manifest['tools']['convert'])

@@ -1,7 +1,7 @@
 # App Type Standard v2 (schema_version: 2). Everything above `telemetry:` is as in 0.3.20.
 schema_version: 2
 type_code: edgecloud
-version: "0.5.3"
+version: "0.5.4"
 display_name: Theta EdgeCloud Client
 description: "Theta EdgeCloud GPU & Kubernetes compute provider container with USD job/deployment telemetry, self-healing recovery guard, and keystore backup."
 platform: linux/amd64

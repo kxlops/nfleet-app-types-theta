@@ -911,7 +911,7 @@ class StandardTests(GuardianTests):
     def test_the_credit_event_is_as_the_manifest_declares_it(self):
         mf = manifest()
         self.assertEqual(mf['schema_version'], 2)
-        self.assertEqual(mf['version'], '0.3.1')
+        self.assertEqual(mf['version'], '0.3.2')
         self.assertEqual(mf['requires_nfleet'], '0.2.0')
         self.assertNotIn('schema_version', mf['backup'])
         self.assertNotIn('control', mf['deployment'])

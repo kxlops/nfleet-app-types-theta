@@ -6,6 +6,24 @@ and the archive with its SHA-256. nfleet installs the same archive from the cata
 
 This file is not part of any package, so editing it changes no type's version.
 
+## edgenode 1.6.2
+
+- Added `title` and `description` metadata to `resources.memory_bytes` and `runtime.pids` in
+  `settings.schema.yaml`.
+- Runtime scripts, image, compose template, and validation rules are unchanged.
+
+## edgecloud 0.5.4
+
+- Added evidence-backed `title` and `description` metadata to `resources.gpu.price`,
+  `runtime.pids`, `application.dns_fallbacks`, `application.ephemeral_storage_gib`, and
+  `application.auto_onboard` in `settings.schema.yaml`.
+- Runtime scripts, image, compose template, and validation rules are unchanged.
+
+## guardian 0.3.2
+
+- Added `title` and `description` metadata to `resources.memory_bytes` in `settings.schema.yaml`.
+- Runtime scripts, image, compose template, and validation rules are unchanged.
+
 ## edgenode 1.6.1
 
 First public release in `kxlops/nfleet-app-types-theta` (App Type Standard v2, `schema_version: 2`,

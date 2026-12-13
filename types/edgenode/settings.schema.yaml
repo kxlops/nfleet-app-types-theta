@@ -8,6 +8,8 @@ properties:
     type: object
     properties:
       memory_bytes:
+        title: Memory limit (bytes)
+        description: Maximum RAM allocated to the Edge Node container, in bytes (minimum 4 GiB required by Theta Edge Node).
         type: integer
         minimum: 4294967296  # Edge Node requires at least 4 GiB.
       ports: {type: array, maxItems: 0}
@@ -25,7 +27,11 @@ properties:
       uid: {type: integer, minimum: 1}
       gid: {type: integer, minimum: 1}
       data_dir: {type: [string, 'null']}
-      pids: {type: integer, minimum: 1}
+      pids:
+        title: Process limit (PIDs)
+        description: Maximum processes and threads inside the container (default 1024 for Edge Node workers and Blender renderer threads).
+        type: integer
+        minimum: 1
       startup_grace_seconds: {type: integer, minimum: 1}
   application:
     type: object
