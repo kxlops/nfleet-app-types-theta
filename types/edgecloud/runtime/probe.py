@@ -42,6 +42,17 @@ if str(SCRIPT_DIR) not in sys.path:
 
 from observation_store import _DECIMAL_TEXT, Store, UnreadableRecord, dec_str, iso_z, parse_z, rfc3339  # noqa: E402
 from observation_sync import sync_kind  # noqa: E402
+from provider_health import (  # noqa: E402
+    PROVIDER_HEALTH_FILE,
+    advance,
+    discovery_workers,
+    evaluate,
+    load_state,
+    read_tunnel_counters,
+    sample_due,
+    save_state,
+    start_internal_api_check,
+)
 
 EDGECLOUD_RPC_URL = os.environ.get("EDGECLOUD_RPC_URL", "http://127.0.0.1:9545/rpc")
 PENDING_API_BASE = "https://api.thetaedgecloud.com/rewardCommunityNodes/pending_reward_usd"
@@ -1952,6 +1963,38 @@ def maybe_maintain_store(store: "Store", now: datetime, stamp: Path = STORE_MAIN
         return False
 
 
+def collect_provider_health(
+    state: dict,
+    api_check,
+    now_unix: int,
+    machine_id: str,
+    starting: bool,
+    pod_items: list[dict] | None,
+    node_detail: dict | None,
+    control_plane_ok: bool | None,
+    wait_seconds: float,
+) -> tuple[dict, list[str]]:
+    """The figures of provider_health.py; with api_check this run is a sample and is kept."""
+    warnings: list[str] = []
+    if api_check is not None:
+        labels = (node_detail or {}).get("labels")
+        state = advance(state, {
+            "at": now_unix,
+            "machine": machine_id,
+            "starting": starting,
+            "workers": None if pod_items is None else discovery_workers(pod_items),
+            "api": api_check(wait_seconds),
+            "tunnel": read_tunnel_counters(),
+            "gpu_state": str(labels.get("onthetaedgecloud.com/host-gpu-state") or "") if isinstance(labels, dict) else None,
+        })
+        try:
+            save_state(PROVIDER_HEALTH_FILE, state)
+        except OSError:
+            warnings.append("the provider checks could not be saved: a lasting fault cannot be told from a passing one")
+    metrics, found = evaluate(state, now_unix, control_plane_ok)
+    return metrics, found + warnings
+
+
 def collect_probe() -> dict:
     sync_runtime_scripts()
     started_mono = time.monotonic()
@@ -1966,6 +2009,14 @@ def collect_probe() -> dict:
 
     wallet_hint = keystore_wallet_address()
     machine_hint = read_machine_id()
+
+    # One sample a minute of whether the cluster can use this node. The request to the internal
+    # API runs beside the calls below. A check run of the CLI reads the last sample and adds none.
+    now_unix = int(now.timestamp())
+    provider_state = load_state(PROVIDER_HEALTH_FILE)
+    api_check = None
+    if os.environ.get("NFLEET_PROBE_MODE") != "check" and sample_due(provider_state, now_unix):
+        api_check = start_internal_api_check(provider_state, read_control_plane_host(), now_unix)
 
     store_warning = ""
     cached_status_entry = None
@@ -2122,6 +2173,21 @@ def collect_probe() -> dict:
         node_metrics, node_warnings = evaluate_node_detail(k8s_info, now)
         metrics.update(node_metrics)
         warnings.extend(node_warnings)
+        try:
+            provider_metrics, provider_warnings = collect_provider_health(
+                provider_state, api_check, now_unix, machine_id, uptime < startup_grace_seconds(), node_pod_items,
+                k8s_info.get("node_detail"), metrics.get("control_plane_ok"), min(8.0, deadline - time.monotonic() - 4.0),
+            )
+        except Exception as exc:
+            # Never at the cost of the figures and rewards below: start anew with the next run.
+            PROVIDER_HEALTH_FILE.unlink(missing_ok=True)
+            provider_metrics, provider_warnings = evaluate({}, now_unix, None)
+            provider_warnings.append(f"the provider checks failed and start anew ({type(exc).__name__})")
+        metrics.update(provider_metrics)
+        if provider_metrics["provider_state"] == "impaired":
+            warnings = provider_warnings + warnings  # first: the alert's text begins with it
+        else:
+            warnings.extend(provider_warnings)
         eviction_metrics, eviction_warnings = evaluate_pod_evictions(node_pods, now)
         metrics.update(eviction_metrics)
         warnings.extend(eviction_warnings)
@@ -2303,6 +2369,7 @@ def collect_probe() -> dict:
     # work_starved only warns (probe_warning): no paid work is a demand signal, not a node fault.
     degraded_conditions = [k for k in ("gpu_contention", "gpu_mounts_stale", "ondemand_pod_crashloop", "node_under_pressure", "pod_eviction_churn") if metrics.get(k) is True]
     degraded_conditions += [k for k in ("schedulable", "control_plane_ok") if metrics.get(k) is False]
+    degraded_conditions += ["provider_state"] if metrics.get("provider_state") == "impaired" else []
     if starting_ok and connecting_ok and degraded_conditions:
         ready = False
         status_str = "degraded"

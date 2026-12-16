@@ -56,3 +56,6 @@ types/edgenode/tests/*	208.67.220.220	# OpenDNS public DNS resolver (synthetic g
 types/edgenode/tests/test_recover.py	10.0.0.1	# Synthetic RFC 1918 address testing private-IP exclusion
 types/edgenode/tests/test_recover.py	10.0.0.14	# Synthetic RFC 1918 address testing private-IP exclusion
 types/edgenode/tests/test_recover.py	192.168.1.5	# Synthetic RFC 1918 address testing private-IP exclusion
+
+# The shared address space of RFC 6598, which a cluster may use for its services
+types/edgecloud/runtime/provider_health.py	100.64.0.0	# RFC 6598 network address, not a computer

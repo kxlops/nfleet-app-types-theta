@@ -1,7 +1,7 @@
 # App Type Standard v2 (schema_version: 2). Everything above `telemetry:` is as in 0.3.20.
 schema_version: 2
 type_code: edgecloud
-version: "0.5.4"
+version: "0.6.0"
 display_name: Theta EdgeCloud Client
 description: "Theta EdgeCloud GPU & Kubernetes compute provider container with USD job/deployment telemetry, self-healing recovery guard, and keystore backup."
 platform: linux/amd64
@@ -58,6 +58,7 @@ deployment:
     - observation_store.py
     - observation_sync.py
     - probe.py
+    - provider_health.py
     - kubelet-limits.sh
     - recovery.sh
     - monitor.sh
@@ -66,8 +67,8 @@ deployment:
   # What the container reads only when it starts. start.py is the entrypoint; it starts
   # onboard.py on a node that is not onboarded yet and copies the three scripts into
   # /usr/local/sbin, where systemd runs the copies. Docker reads seccomp.json when it creates
-  # the container. probe.py, observation_sync.py, observation_store.py and workloads.json are
-  # read anew by every probe run; the recovery timer also reads observation_store.py and
+  # the container. probe.py, provider_health.py, observation_sync.py, observation_store.py and
+  # workloads.json are read anew by every probe run; the recovery timer also reads observation_store.py and
   # workloads.json on every run, and the monitor timer workloads.json.
   start_files:
     - start.py
@@ -191,7 +192,11 @@ telemetry:
     # work.starved (its warning is added to the no_paid_work alert when income[].expected_within opts in).
     # pod_eviction_churn: kubelet keeps evicting customer pods Theta keeps re-creating (a pod template
     # this node cannot run); the pod holds the GPU, so the node earns nothing while reading "busy".
+    # provider_state: the node reads ready while Theta's cluster cannot use it. The GPU discovery
+    # worker keeps failing, or the internal API has not answered for minutes (provider_health.py).
     degraded_when:
+      provider_state:
+        equals: impaired
       gpu_contention:
         equals: "true"
       gpu_mounts_stale:
@@ -298,10 +303,63 @@ telemetry:
     - {name: upload_speed_mbps, label: Upload speed, description: "Theta's network test on the node (onthetaedgecloud.com/upload-speed-mbps)", nature: reading, unit: Mbit/s, across: average, section: compute}
     - {name: k8s_node_reported, label: Kubernetes node as reported, description: "The node object's taints, pressure conditions, allocatable and capacity quantities and its nvidia.com and onthetaedgecloud.com labels, unchanged", form: payload, section: compute}
 
+    # Whether Theta's cluster can use the node (provider_health.py), one sample a minute. The
+    # recovery guard below checks registration and the GPU, not this. The tunnel's counters are
+    # the kernel's own running totals: nfleet works out their rise.
+    - name: provider_state
+      label: Cluster can use this node
+      description: "The GPU discovery worker and the cluster's internal API together. In order: healthy, and checking (fewer than 3 healthy checks in a row, or a failure that has not lasted yet). Marked: impaired (a failure that lasts: 3 restarts or 3 failed replacements of the worker in 15 minutes, 5 minutes not ready, or 3 failed API checks over 2 minutes; the app is degraded until 3 healthy checks in a row) and unknown (a part could not be read in 3 checks)"
+      nature: state
+      form: text
+      expected: [healthy, checking, not_checked]
+      labels: {healthy: Healthy, checking: Checking, impaired: Impaired, unknown: Unknown, not_checked: Not checked}
+      section: cluster
+    - {name: provider_reason, label: Cluster finding, description: "What fails and since when, the facts beside it and what to check next, or what could not be read; empty when there is nothing to report", nature: reading, form: text, section: cluster}
+    - {name: provider_impaired_since, label: Impaired since, description: "The first failure of the fault that lasts now, also across replaced workers; empty without one", nature: reading, form: time, section: cluster}
+    - {name: provider_checked_at, label: Cluster checks as of, description: Time of the last sample of the worker and the internal API, nature: reading, form: time, section: cluster}
+    - name: discovery_worker_state
+      label: GPU discovery worker
+      description: "The GPU operator's node-feature-discovery worker on this node, which tells Theta's cluster about the GPU. In order: ready. Marked: not_ready, failing (not ready after an exit or a start error), absent and unreadable (the pod list was not answered)"
+      nature: state
+      form: text
+      expected: [ready]
+      labels: {ready: Ready, not_ready: Not ready, failing: Failing, absent: No worker, unreadable: Not readable}
+      section: cluster
+    - {name: discovery_worker_restarts, label: Discovery worker restarts, description: "The current worker pod's own restart count since it was made; a new pod starts at 0", nature: reading, word: restarts, across: highest, section: cluster}
+    - {name: discovery_restarts_15m, label: Discovery restarts (15 min), description: "Restarts the probe saw in the last 15 minutes, of any worker pod", nature: reading, word: restarts, across: highest, section: cluster}
+    - {name: discovery_replaced_15m, label: Failed discovery workers (15 min), description: "Worker pods that were failing and were replaced in the last 15 minutes; a normal rollout is not counted", nature: reading, word: pods, across: highest, section: cluster}
+    - {name: discovery_last_ready_at, label: Discovery last ready, description: The last sample in which the worker was ready and had not just restarted, nature: reading, form: time, section: cluster}
+    - {name: discovery_worker_reported, label: Discovery worker as reported, description: "The worker pod's phase, readiness, restart count, waiting reason, last exit and times as Kubernetes reports them, without names or messages", form: payload, section: cluster}
+    - name: internal_api_state
+      label: Internal cluster API
+      description: "One HTTPS request a minute from inside the container to the cluster's own API service, through the cluster tunnel and without credentials; its address comes from the cluster. Control plane reachable is the public address instead. In order: reachable, auth_refused and http_error (an HTTP answer, so the network works). Marked: every way of getting none, tls_failure (an answer the cluster's CA does not verify) and unknown"
+      nature: state
+      form: text
+      expected: [reachable, auth_refused, http_error]
+      labels:
+        reachable: Reachable
+        auth_refused: Reachable, credentials asked
+        http_error: Reachable, HTTP error
+        connect_timeout: Connection timed out
+        connect_refused: Connection refused
+        no_route: No route
+        tls_timeout: TLS timed out
+        connection_reset: Connection dropped
+        response_timeout: No answer
+        tls_failure: TLS not verified
+        unknown: Not checked
+      section: cluster
+    - {name: internal_api_latency_ms, label: Internal API latency, description: Time of the last answer of the internal API; empty without one, nature: reading, unit: ms, across: average, section: cluster}
+    - {name: internal_api_failures, label: Internal API failures in a row, nature: reading, word: checks, across: highest, section: cluster}
+    - {name: internal_api_last_ok_at, label: Internal API last reached, nature: reading, form: time, section: cluster}
+    - {name: cluster_tunnel_rx_bytes, label: Cluster tunnel received, description: "Bytes the WireGuard interface (kilo0) received since it was made; a quiet node can receive nothing for a while", nature: total, unit: B, section: cluster}
+    - {name: cluster_tunnel_tx_bytes, label: Cluster tunnel sent, description: Bytes the WireGuard interface (kilo0) sent since it was made, nature: total, unit: B, section: cluster}
+    - {name: cluster_tunnel_tx_dropped, label: Cluster tunnel dropped, description: Packets the WireGuard interface (kilo0) dropped on sending since it was made, nature: total, word: packets, section: cluster}
+
     # Health and the container's own guards.
     - name: recovery_reason
-      label: Recovery status
-      description: "The recovery guard's word for its last run (recovery.sh), or initializing before its first. In order: healthy, and active_workload (a repair waits for a customer pod to end). Every other word is marked"
+      label: Recovery checks
+      description: "The recovery guard's word for its last run (recovery.sh), or initializing before its first. It checks registration, readiness and the GPU, and not whether the cluster can use the node (provider_state). In order: healthy, and active_workload (a repair waits for a customer pod to end). Every other word is marked"
       nature: state
       form: text
       expected: [healthy, active_workload]
@@ -391,6 +449,9 @@ telemetry:
       - id: compute
         title: GPU and advertised capacity
         figures: [gpu_allocatable, k8s_host_gpu_state, gpu_memory_external_mib, k8s_cpu_allocatable, k8s_memory_allocatable_gib, k8s_storage_allocatable_gib]
+      - id: cluster
+        title: Cluster and GPU discovery
+        figures: [provider_state, discovery_worker_state, discovery_restarts_15m, discovery_replaced_15m, internal_api_state, internal_api_last_ok_at]
       - id: diagnostics
         title: Health and diagnostics
         figures: [recovery_reason, recovery_budget_used, node_ready, control_plane_ok, monitor_alerts, restart_cordon_seconds]

@@ -10,6 +10,8 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -28,6 +30,7 @@ import market  # noqa: E402
 from observation_store import Store, UnreadableRecord, iso_z  # noqa: E402
 from observation_sync import sync_kind  # noqa: E402
 import probe  # noqa: E402
+import provider_health  # noqa: E402
 import start  # noqa: E402
 
 
@@ -123,7 +126,8 @@ class _Answer:
 
 
 def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, theta_answers: bool = True,
-                    wallet: str = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb") -> dict:
+                    wallet: str = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", mode: str = "",
+                    worker: dict | None = None, api: dict | None = None) -> dict:
     """One whole run of collect_probe at a set time, in a folder of its own.
 
     The node's RPC answers as captured-edgecloud-answers.json holds them; Theta's public addresses
@@ -182,7 +186,9 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
                      "alerts": []},
         )
     pods = [{"metadata": {"namespace": "ondemand", "name": "oda-sd-1"},
-             "status": {"phase": "Running", "containerStatuses": [{"name": "c", "restartCount": 0, "state": {"running": {}}}]}}]
+             "status": {"phase": "Running", "containerStatuses": [{"name": "c", "restartCount": 0, "state": {"running": {}}}]}},
+            worker or worker_pod(restarts=20)]
+    api = api or {"result": "reachable", "latency_ms": 131}
     uncordon_file = tmp / "last-uncordon.json"
     if node_answers and not uncordon_file.exists():
         uncordon_file.write_text(json.dumps({"at": "2026-10-17T02:10:21Z", "cordoned_at": "2026-10-17T02:09:31Z",
@@ -198,6 +204,9 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
         PENDING_CACHE_PATH=tmp / "pending-cache.json",
         EVENT_STAMP_DIR=tmp,
         LAST_UNCORDON_FILE=uncordon_file,
+        PROVIDER_HEALTH_FILE=tmp / "provider-health.json",
+        start_internal_api_check=lambda state, cluster, now: (lambda wait: copy.deepcopy(api) if node_answers else None),
+        read_tunnel_counters=lambda: {"rx_bytes": 122681236, "tx_bytes": 126826308, "tx_dropped": 1} if node_answers else None,
         sync_runtime_scripts=lambda: None,
         container_uptime_seconds=lambda: 600 if node_answers else 20,
         systemd_running=lambda: True,
@@ -221,7 +230,7 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
         append_probe_debug_log=lambda entry: None,
     ), patch.object(probe.urllib.request, "urlopen", urlopen), patch.object(probe.time, "time", lambda: now.timestamp()), patch.object(
         probe.time, "monotonic", lambda: 1000.0
-    ), patch.dict(os.environ, {"NFLEET_PROBE_MODE": ""}):
+    ), patch.dict(os.environ, {"NFLEET_PROBE_MODE": mode}):
         line = probe.collect_probe()
     # The probe reads the age of Theta's pending answer from its file's time: give it the test's clock.
     if (tmp / "pending-cache.json").exists() and theta_answers:
@@ -1317,9 +1326,10 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
         working = {k for k, v in lines["working"]["metrics"].items() if v is not None}
         self.assertEqual(
             set(declared) - working,
-            {"cordoned_since", "cordoned_hours", "last_eviction_at", "pending_as_of", "wallet_as_of"},
+            {"cordoned_since", "cordoned_hours", "last_eviction_at", "pending_as_of", "wallet_as_of",
+             "provider_impaired_since"},
         )
-        # Those five, and every other key that can clear, are still sent: null, empty or false.
+        # Those six, and every other key that can clear, are still sent: null, empty or false.
         self.assertLessEqual(set(declared), set(lines["working"]["metrics"]))
 
     def test_the_whole_probe_sends_what_theta_reports(self) -> None:
@@ -1701,7 +1711,7 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
 
         doc = yaml.safe_load((TYPE_DIR / "manifest.yaml").read_text(encoding="utf-8"))
         self.assertEqual(doc["schema_version"], 2)
-        self.assertEqual(doc["version"], "0.5.4")
+        self.assertEqual(doc["version"], "0.6.0")
         self.assertEqual(doc["requires_nfleet"], "0.2.0")
         self.assertEqual(doc["tools"]["convert"]["contract"], "archive-converter-v1")
         self.assertNotIn("profiles_dir", doc["tools"]["convert"])
@@ -2125,6 +2135,404 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
         cm, cw = probe.evaluate_pod_crashloop(pods, gpu_contention=True, last_oom_error="CUDA out of memory")
         self.assertEqual(cm, {"ondemand_pod_crashloop": False})
         self.assertEqual(cw, [])
+
+
+def discovery_fixture() -> dict:
+    return json.loads((FIXTURES_DIR / "discovery-worker.json").read_text(encoding="utf-8"))
+
+
+def worker_pod(uid: str = "worker-1", *, ready: bool = True, restarts: int = 0, phase: str = "Running",
+               waiting: str = "", created: str = "2026-01-10T00:00:00Z", deleting: bool = False,
+               changed: str | None = None) -> dict:
+    """The fixture's worker pod in another condition; a worker that is not ready exited with code 1."""
+    pod = copy.deepcopy(discovery_fixture()["pod"])
+    pod["metadata"].update(uid=uid, creationTimestamp=created)
+    if deleting:
+        pod["metadata"]["deletionTimestamp"] = created
+    status = pod["status"]
+    status["phase"] = phase
+    status["conditions"][0].update(status="True" if ready else "False", lastTransitionTime=changed)
+    container = status["containerStatuses"][0]
+    container.update(ready=ready, restartCount=restarts)
+    if waiting:
+        container["state"] = {"waiting": {"reason": waiting, "message": "back-off restarting container in pod worker-secret-name"}}
+    return pod
+
+
+class ProviderHealthTests(unittest.TestCase):
+    """Replays of a node that looks ready while Theta's cluster cannot use it. One step is one
+    probe run, a minute apart, on a clock of its own; the state goes through JSON between steps
+    as it does between two runs of the probe."""
+
+    T0 = 1_768_003_200  # 2026-01-10T00:00:00Z
+
+    def setUp(self) -> None:
+        self.now = self.T0
+        self.state: dict = {}
+        self.metrics: dict = {}
+        self.warnings: list[str] = []
+
+    def step(self, pods="ready", api: str | None = "reachable", *, seconds: int = 60, starting: bool = False,
+             machine: str = "m1", gpu_state: str = "clear", tunnel: dict | None = None, control_plane_ok=True) -> dict:
+        self.now += seconds
+        if pods == "ready":
+            pods = [worker_pod(restarts=20)]
+        self.state = json.loads(json.dumps(provider_health.advance(self.state, {
+            "at": self.now, "machine": machine, "starting": starting,
+            "workers": None if pods is None else provider_health.discovery_workers(pods),
+            "api": {"result": api, "latency_ms": 120 if api == "reachable" else None} if api else None,
+            "tunnel": tunnel, "gpu_state": gpu_state,
+        })))
+        self.metrics, self.warnings = provider_health.evaluate(self.state, self.now, control_plane_ok)
+        return self.metrics
+
+    def settle(self) -> None:
+        for _ in range(3):
+            self.step()
+        self.assertEqual(self.metrics["provider_state"], "healthy")
+
+    # The two failures this exists for.
+
+    def test_one_worker_restarting_without_end_is_one_episode(self) -> None:
+        """The same pod, restart count already 1594, never ready; the internal API times out."""
+        self.settle()
+        restarts = 1590
+        self.step([worker_pod("stuck", ready=False, restarts=restarts)], "connect_timeout")
+        self.assertEqual(self.metrics["provider_state"], "checking")
+        self.assertEqual(self.warnings, [])  # shown in diagnostics, no warning yet
+        since = None
+        for minute in range(1, 30):
+            restarts += minute % 2
+            self.step([worker_pod("stuck", ready=False, restarts=restarts, waiting="CrashLoopBackOff")], "connect_timeout")
+            if self.metrics["provider_state"] == "impaired":
+                since = since or self.metrics["provider_impaired_since"]
+                self.assertEqual(self.metrics["provider_impaired_since"], since)
+            self.assertEqual(self.metrics["provider_state"], "impaired" if minute >= 2 else "checking")
+        # The window holds 15 minutes of restarts, never the count since the pod was made.
+        self.assertLessEqual(self.metrics["discovery_restarts_15m"], 8)
+        self.assertEqual(self.metrics["discovery_worker_restarts"], restarts)
+        message = self.warnings[0]
+        self.assertTrue(message.startswith("GPU discovery unavailable for 29 min"), message)
+        for part in ("Internal Kubernetes API timed out on 30 consecutive checks", "External control plane reachable",
+                     "Work delivery may be affected", "Check the cluster tunnel and the shared network"):
+            self.assertIn(part, message)
+        self.assertNotIn("secret", message)
+
+    def test_worker_replaced_again_and_again_is_the_same_episode(self) -> None:
+        """New pods whose restart count starts at 0 each time; the kubelet cannot tell why."""
+        self.settle()
+        for i in range(12):
+            self.step([worker_pod(f"new-{i}", ready=False, restarts=1, waiting="CrashLoopBackOff", created=iso_z(
+                datetime.fromtimestamp(self.now + 10, timezone.utc)))], None)
+        self.assertEqual(self.metrics["provider_state"], "impaired")
+        self.assertEqual(self.metrics["discovery_replaced_15m"], 11)
+        self.assertEqual(self.metrics["provider_impaired_since"], "2026-01-10T00:04:00Z")
+        self.assertIn("11 failed workers were replaced", self.warnings[0])
+        self.assertIn("Check the discovery worker", self.warnings[0])
+        # A cause that was not observed is not named.
+        self.assertNotIn("timed out", self.warnings[0])
+
+    def test_internal_api_alone_qualifies_without_worker_data(self) -> None:
+        self.settle()
+        for expected in ("checking", "checking", "impaired"):
+            self.step(None, "connect_timeout")
+            self.assertEqual(self.metrics["provider_state"], expected)
+        self.assertTrue(self.warnings[0].startswith("This node cannot reach its cluster"), self.warnings[0])
+
+    def test_three_fast_checks_do_not_span_two_minutes(self) -> None:
+        self.settle()
+        for _ in range(3):
+            self.step(api="connect_timeout", seconds=50)
+        self.assertEqual(self.metrics["provider_state"], "checking")
+        self.step(api="connect_timeout", seconds=50)
+        self.assertEqual(self.metrics["provider_state"], "impaired")
+
+    def test_unready_for_five_minutes_qualifies_without_a_restart(self) -> None:
+        self.settle()
+        for minute in range(6):
+            self.step([worker_pod(ready=False, restarts=20)])
+            self.assertEqual(self.metrics["provider_state"], "impaired" if minute == 5 else "checking")
+
+    def test_a_fault_older_than_the_first_sample_keeps_kubernetes_time(self) -> None:
+        for _ in range(6):
+            self.step([worker_pod(ready=False, restarts=1594, changed="2026-01-06T21:43:05Z")], None)
+        self.assertEqual(self.metrics["provider_impaired_since"], "2026-01-06T21:43:05Z")
+        self.assertIn("for 3 days (since 2026-01-06 21:43 UTC)", self.warnings[0])
+        self.assertEqual(self.metrics["discovery_restarts_15m"], 0)  # 1594 is the pod's whole life
+
+    # What must stay quiet.
+
+    def test_healthy_and_passing_conditions_never_warn(self) -> None:
+        # A ready worker that restarted 20 times long ago, and a flat tunnel.
+        for _ in range(20):
+            self.step(tunnel={"rx_bytes": 100, "tx_bytes": 100, "tx_dropped": 1})
+            self.assertEqual(self.warnings, [])
+        self.assertEqual(self.metrics["provider_state"], "healthy")
+        self.assertEqual(self.metrics["discovery_restarts_15m"], 0)
+        # One missed check.
+        self.step(api="connect_timeout")
+        self.assertEqual((self.metrics["provider_state"], self.metrics["internal_api_failures"]), ("checking", 1))
+        self.settle()
+        # A rollout: the healthy worker goes, the new one needs a minute.
+        self.step([worker_pod(restarts=20, deleting=True, ready=False), worker_pod("w2", ready=False, created="2026-01-10T00:25:00Z")])
+        self.assertEqual(self.warnings, [])
+        for _ in range(4):
+            self.step([worker_pod("w2", created="2026-01-10T00:25:00Z")])
+        self.assertEqual(self.metrics["provider_state"], "healthy")
+        self.assertEqual(self.metrics["discovery_replaced_15m"], 0)
+        # An API that refuses without credentials is reached.
+        self.step([worker_pod("w2")], "auth_refused")
+        self.assertEqual(self.metrics["provider_state"], "healthy")
+
+    def test_boot_errors_inside_the_startup_grace_do_not_count(self) -> None:
+        for restarts in range(5):
+            self.step([worker_pod(ready=False, restarts=restarts)], "connect_timeout", starting=True)
+        self.assertEqual(self.metrics["provider_state"], "checking")
+        self.settle_on(worker_pod(restarts=4))
+        self.assertEqual(self.metrics["discovery_restarts_15m"], 0)
+
+    def settle_on(self, pod: dict) -> None:
+        for _ in range(4):
+            self.step([pod])
+        self.assertEqual(self.metrics["provider_state"], "healthy")
+        self.assertEqual(self.warnings, [])
+
+    def test_a_count_that_starts_again_is_no_restart(self) -> None:
+        self.settle()
+        self.step([worker_pod(restarts=0)])
+        self.step([worker_pod(restarts=1)])
+        self.assertEqual(self.metrics["discovery_restarts_15m"], 1)
+
+    def test_tls_answer_that_does_not_verify_is_no_outage(self) -> None:
+        self.settle()
+        for _ in range(10):
+            self.step(api="tls_failure")
+        self.assertNotEqual(self.metrics["provider_state"], "impaired")
+        self.assertEqual(self.metrics["internal_api_state"], "tls_failure")
+
+    # Unknown is neither a fault nor health.
+
+    def test_unknown_is_shown_then_warned_of_and_never_degrades(self) -> None:
+        self.settle()
+        states = []
+        for minute in range(17):
+            self.step(None, None)
+            states.append(self.metrics["provider_state"])
+            self.assertEqual(bool(self.warnings), minute >= 15, (minute, self.warnings))
+        self.assertEqual(states[:3], ["healthy", "healthy", "unknown"])
+        self.assertNotIn("impaired", states)
+        self.assertIn("could not be read", self.warnings[0])
+
+    def test_absent_worker_warns_only_where_one_was_seen(self) -> None:
+        for _ in range(20):
+            self.step([])
+        self.assertEqual((self.metrics["provider_state"], self.warnings), ("healthy", []))
+        self.setUp()
+        self.settle()
+        for _ in range(16):
+            self.step([])
+        self.assertEqual(self.metrics["discovery_worker_state"], "absent")
+        self.assertEqual(self.metrics["provider_state"], "unknown")
+        self.assertIn("no GPU discovery worker", self.warnings[0])
+
+    def test_gpu_state_unknown_at_theta(self) -> None:
+        for _ in range(20):
+            self.step(gpu_state="unknown")  # never known on this node: not supported here
+        self.assertEqual(self.warnings, [])
+        self.setUp()
+        self.settle()
+        for _ in range(16):
+            self.step(gpu_state="unknown")
+        self.assertEqual(self.metrics["provider_state"], "unknown")
+        self.assertIn("Theta reads this node's GPU state as unknown", self.warnings[0])
+
+    # Clearing.
+
+    def impair(self) -> None:
+        self.settle()
+        for _ in range(6):
+            self.step([worker_pod(ready=False, restarts=21)], "connect_timeout")
+        self.assertEqual(self.metrics["provider_state"], "impaired")
+
+    def test_clears_after_three_healthy_checks_of_every_failed_part(self) -> None:
+        self.impair()
+        for _ in range(5):  # the network is back, the worker is not
+            self.step([worker_pod(ready=False, restarts=21)])
+            self.assertEqual(self.metrics["provider_state"], "impaired")
+        self.assertNotIn("timed out", self.warnings[0])
+        for expected in ("impaired", "impaired", "healthy"):
+            self.step([worker_pod(restarts=21)])
+            self.assertEqual(self.metrics["provider_state"], expected)
+        self.assertEqual(self.warnings, [])
+        self.assertIsNone(self.metrics["provider_impaired_since"])
+
+    def test_missing_data_a_gap_and_a_clock_step_do_not_clear(self) -> None:
+        self.impair()
+        since = self.metrics["provider_impaired_since"]
+        for _ in range(5):
+            self.step(None, None)
+        self.assertEqual(self.metrics["provider_state"], "impaired")
+        self.step(seconds=60)
+        self.step(seconds=60)
+        self.step(seconds=7200)  # no probe ran for two hours: two healthy checks before it do not count
+        self.assertEqual((self.metrics["provider_state"], self.metrics["provider_impaired_since"]), ("impaired", since))
+        self.step(seconds=-86400)
+        self.assertEqual(self.metrics["provider_state"], "impaired")
+        self.step()
+        self.step()
+        self.assertEqual(self.metrics["provider_state"], "healthy")
+
+    def test_a_gap_and_a_clock_step_do_not_raise_a_fault(self) -> None:
+        self.settle()
+        for seconds in (60, 7200, 60, -3600, 60):
+            self.step([worker_pod(ready=False, restarts=20)], "connect_timeout", seconds=seconds)
+            self.assertEqual(self.metrics["provider_state"], "checking")
+
+    def test_another_node_identity_starts_anew(self) -> None:
+        self.impair()
+        self.step(machine="m2")
+        self.assertEqual(self.metrics["provider_state"], "checking")
+        self.assertEqual(self.metrics["discovery_restarts_15m"], 0)
+
+    def test_state_stays_small(self) -> None:
+        for i in range(500):
+            self.step([worker_pod(f"w{i}", ready=False, restarts=1, waiting="CrashLoopBackOff")], "connect_timeout")
+        self.assertLess(len(json.dumps(self.state)), 8 * 1024)
+
+    # What is sent.
+
+    def test_figures_hold_no_name_id_or_message(self) -> None:
+        self.step([worker_pod("uid-secret", ready=False, waiting="CrashLoopBackOff", restarts=3)], "connect_timeout", machine="machine-secret")
+        sent = json.dumps([self.metrics, self.warnings])
+        for word in ("secret", "aaaaa", "back-off", "192.0.2"):
+            self.assertNotIn(word, sent)
+        self.assertEqual(self.metrics["discovery_worker_reported"]["waiting_reason"], "CrashLoopBackOff")
+        self.assertEqual(self.metrics["discovery_worker_reported"]["last_exit_code"], 1)
+
+    def test_quiet_tunnel_is_evidence_beside_a_failed_check_only(self) -> None:
+        self.settle()
+        for i in range(8):
+            self.step(api="connect_timeout", tunnel={"rx_bytes": 500, "tx_bytes": 1000 + i, "tx_dropped": i})
+        self.assertIn("The cluster tunnel received nothing for 7 min", self.warnings[0])
+        self.assertEqual(self.metrics["cluster_tunnel_rx_bytes"], 500)
+        self.assertEqual(self.metrics["cluster_tunnel_tx_dropped"], 7)
+
+    # The check itself.
+
+    def test_service_target_comes_from_the_cluster_and_is_never_public(self) -> None:
+        service = discovery_fixture()["service"]
+        self.assertEqual(provider_health.service_target(service), {"host": "192.0.2.1", "port": 443})
+        for bad in ("8.8.8.8", "127.0.0.1", "::1", "None", "", "example.com", "0.0.0.0"):
+            self.assertIsNone(provider_health.service_target({"spec": dict(service["spec"], clusterIP=bad)}), bad)
+        self.assertIsNone(provider_health.service_target({"spec": dict(service["spec"], ports=[])}))
+        self.assertIsNone(provider_health.service_target(None))
+
+    def test_internal_check_names_what_happened(self) -> None:
+        target = {"host": "192.0.2.1", "port": 443}
+
+        class Sock:
+            def settimeout(self, value): pass
+            def close(self): pass
+
+        def check(connect=None, handshake=None, status=None, answer=None) -> str:
+            class Context:
+                def wrap_socket(self, sock, server_hostname):
+                    if handshake:
+                        raise handshake
+                    return Sock()
+
+            class Connection:
+                def __init__(self, *a, **kw): self.sock = None
+                def request(self, method, path, headers=None):
+                    self_outer.assertFalse({k.lower() for k in headers or {}} & {"authorization", "cookie"})
+                    if answer:
+                        raise answer
+                def getresponse(self): return type("R", (), {"status": status, "read": lambda s, n: b""})()
+                def close(self): pass
+
+            self_outer = self
+            with (
+                patch.object(provider_health.socket, "create_connection", side_effect=connect, return_value=Sock()),
+                patch.object(provider_health.ssl, "create_default_context", return_value=Context()),
+                patch.object(provider_health.http.client, "HTTPSConnection", Connection),
+            ):
+                return provider_health.check_internal_api(target, "ca")["result"]
+
+        self.assertEqual(check(status=200), "reachable")
+        self.assertEqual(check(status=401), "auth_refused")
+        self.assertEqual(check(status=403), "auth_refused")
+        self.assertEqual(check(status=503), "http_error")
+        self.assertEqual(check(connect=socket.timeout()), "connect_timeout")
+        self.assertEqual(check(connect=ConnectionRefusedError()), "connect_refused")
+        self.assertEqual(check(connect=OSError(113, "no route")), "no_route")
+        self.assertEqual(check(handshake=socket.timeout()), "tls_timeout")
+        self.assertEqual(check(handshake=ssl.SSLCertVerificationError()), "tls_failure")
+        self.assertEqual(check(handshake=ConnectionResetError()), "connection_reset")
+        self.assertEqual(check(answer=socket.timeout()), "response_timeout")
+        # Without a verified address or the cluster's CA nothing is called.
+        with patch.object(provider_health.socket, "create_connection", side_effect=AssertionError("called")):
+            self.assertIsNone(provider_health.check_internal_api(None, "ca"))
+            self.assertIsNone(provider_health.check_internal_api(target, ""))
+
+    # The whole probe.
+
+    def whole(self, tmp: Path, minutes: int, mode: str = "", **kw) -> dict:
+        at = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc) + timedelta(minutes=minutes)
+        return run_whole_probe(tmp, at, mode=mode, **kw)
+
+    def test_the_whole_probe_turns_degraded_and_a_check_changes_nothing(self) -> None:
+        broken = {"worker": worker_pod(ready=False, restarts=7), "api": {"result": "connect_timeout", "latency_ms": None}}
+        with tempfile.TemporaryDirectory() as tmp:
+            node = Path(tmp) / "node"
+            for minute in range(3):
+                line = self.whole(node, minute)
+            self.assertEqual((line["status"], line["metrics"]["provider_state"]), ("ok", "healthy"))
+            self.assertTrue(all(line["checks"].values()))
+            for minute in range(3, 6):
+                line = self.whole(node, minute, **broken)
+            self.assertEqual((line["status"], line["ready"], line["metrics"]["provider_state"]), ("degraded", False, "impaired"))
+            # Every readiness check still passes and the recovery guard's word is kept as it is.
+            self.assertTrue(all(line["checks"].values()))
+            self.assertEqual(line["metrics"]["recovery_reason"], "active_workload")
+            self.assertTrue(line["metrics"]["probe_warning"].startswith("GPU discovery unavailable"), line["metrics"]["probe_warning"])
+            state_file = node / "provider-health.json"
+            before = state_file.read_bytes()
+            for minute in (6, 7, 8):
+                line = self.whole(node, minute, mode="check")  # healthy answers, asked by the CLI
+            self.assertEqual(line["metrics"]["provider_state"], "impaired")
+            self.assertEqual(state_file.read_bytes(), before)
+            # An unreadable state file is started anew and does not stop the probe.
+            state_file.write_text("{not json", encoding="utf-8")
+            line = self.whole(node, 9)
+            self.assertEqual((line["status"], line["metrics"]["provider_state"]), ("ok", "checking"))
+            # One that reads and has another shape costs one sample, and none of the rewards.
+            state_file.write_text(json.dumps(dict(json.loads(state_file.read_text(encoding="utf-8")), failures=7)), encoding="utf-8")
+            line = self.whole(node, 10)
+            self.assertEqual((line["status"], line["metrics"]["provider_state"]), ("ok", "not_checked"))
+            self.assertIn("start anew", line["metrics"]["probe_warning"])
+            self.assertGreater(line["metrics"]["recorded_total_usd"], 0)
+            self.assertEqual(self.whole(node, 11)["metrics"]["provider_state"], "checking")
+
+    def test_docker_healthcheck_does_not_read_it(self) -> None:
+        with (
+            patch.object(probe, "systemd_running", return_value=True), patch.object(probe, "service_active", return_value=True),
+            patch.object(probe, "service_state", return_value="active"), patch.object(probe, "container_uptime_seconds", return_value=9999),
+            patch.object(probe, "startup_grace_seconds", return_value=300),
+            patch.object(provider_health, "load_state", side_effect=AssertionError("read")),
+        ):
+            self.assertEqual(probe.run_healthcheck(), 0)
+
+    def test_manifest_and_probe_agree_and_no_start_file_is_added(self) -> None:
+        doc = manifest_doc()
+        self.assertEqual(doc["telemetry"]["readiness"]["degraded_when"]["provider_state"], {"equals": "impaired"})
+        declared = {m["name"]: m for m in doc["telemetry"]["metrics"]}
+        self.assertLessEqual(set(provider_health.evaluate({}, self.T0, None)[0]), set(declared))
+        self.assertEqual(set(declared["internal_api_state"]["labels"]), provider_health.API_RESULTS)
+        self.assertEqual(set(declared["provider_state"]["labels"]), provider_health.PROVIDER_STATES)
+        self.assertEqual(set(declared["discovery_worker_state"]["labels"]), provider_health.WORKER_STATES)
+        # Read anew by every probe run: an update of it recreates no container.
+        self.assertIn("provider_health.py", doc["deployment"]["runtime_files"])
+        self.assertNotIn("provider_health.py", doc["deployment"]["start_files"])
 
 
 if __name__ == "__main__":

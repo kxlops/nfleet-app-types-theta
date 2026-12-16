@@ -238,13 +238,26 @@ Theta's `edgecloud.GetStatus` JSON-RPC endpoint (`http://127.0.0.1:9545/rpc`) qu
 - **30-Day RPC Window Cap & Incremental Checkpoints:** Theta's `edgecloud.GetJobs`, `edgecloud.GetDeployments`, and `edgecloud.GetRewards` RPCs reject time ranges $\ge 31$ days (`time range must be less than 31 days`). `observation_sync.py` caps all RPC queries to `MAX_RPC_SPAN = 30 days`, runs incremental background syncs every `300s` (`RECORD_SYNC_TTL_SECONDS`) with a `3600s` overlap window, and seeds initial `sync_checkpoints` from existing `records` when migrating a populated `observations.sqlite3`.
 - **Revision-Aware Event Emission (`payload_sha256`):** `nfleet_emitted_events` tracks `payload_sha256` per record. When an active deployment accrues additional `reward_usd` or transitions to a completed `end_time`, `claim_unemitted_events()` re-emits the updated `job_completed` event with the same top-level `"id"`, and controller ingestion (`IngestTelemetryBatch` / `ComputeAppEarningsSummaries`) updates the existing `(app_id, id)` row in place without double-counting rewards across `Earned (24h)`, `Earned · 7d`, and `Earned (month)`.
 
-### 3.7 In-Container Diagnostic Logs (Bounded)
+### 3.7 Can the Cluster Use This Node? (`runtime/provider_health.py`)
+
+A node can be registered, Ready, listed and pass every recovery check while Theta's cluster cannot use it: the GPU operator's node-feature-discovery worker fails without end, or the cluster tunnel no longer carries traffic although the public control plane answers. The probe reports this and repairs nothing.
+
+- **One sample a minute, two parts:** the discovery worker (from the pod list the probe reads anyway) and one `GET /version` to the cluster's own API service. The service's address is read from the cluster (`default/kubernetes`, kept for an hour, never a public address), the answer is verified with the cluster's CA, and no credentials are sent. The request runs beside the `GetStatus` call, so a timeout takes none of the probe's 24 seconds.
+- **A fault that lasts makes the app DEGRADED** (`provider_state: impaired`): 3 new restarts or 3 failed replacements in 15 minutes, 5 minutes not ready, or 3 failed API checks in a row over at least 2 minutes. It is one episode across replaced pods and ends after 3 healthy checks in a row of every part that failed.
+- **Restarts are counted from one sample to the next** on the same pod. A worker with an old count of 20 that is ready is healthy. A replaced worker counts only when it was failing when last seen, so a rollout does not.
+- **Unknown is neither a fault nor health.** It is shown after 3 samples and warned of after 15 minutes, only on a node where that part was read before. A TLS answer that does not verify is unknown, because the network did answer.
+- **Startup grace:** failures inside `startup_grace_seconds` are not counted.
+- **A quiet tunnel alone is normal** and is named only beside a failed API check.
+- **State:** `provider-health.json` (a few KiB) survives container restarts and starts anew for another machine ID. `NFLEET_PROBE_MODE=check` reads it and adds no sample. It is in the probe and not in `monitor.sh` because `monitor.sh` is a start file: changing it recreates the container, and a rented node should not be recreated to gain a report.
+
+### 3.8 In-Container Diagnostic Logs (Bounded)
 
 All diagnostic logs inside the container live under `/var/lib/edgecloud-experiment/` with strict size bounds:
 
 | Path Inside Container | Rotation / Bound | Contents |
 | :--- | :--- | :--- |
 | `/var/lib/edgecloud-experiment/probe-debug.jsonl` | Auto-trims to last 100 lines at 2 MiB | Per-probe timing (`total_probe_ms`, `rpc_latency_ms`), `probe_source` (`live_rpc` / `sqlite_fresh_cache` / `sqlite_cache` / `recovery_cache`), `GetStatus` errors, and check states |
+| `/var/lib/edgecloud-experiment/provider-health.json` | Single JSON file overwritten every 60s | Samples behind `provider_state` (3.7): check streaks, 15 minutes of worker failures, the open episode |
 | `/var/lib/edgecloud-experiment/boot.log` | ~80 bytes per container boot | Timestamp, container `eth0` IP, `machine-id`, and whether `kubelet.conf` was present at boot |
 | `/var/lib/edgecloud-experiment/monitor/status.json` | Single JSON file overwritten every 67s | Latest monitor snapshot (`dns`, `https`, `health`, `node`, `recovery`, `gpu`, `workloads`, `healthy`, `alerts`) |
 | `/var/lib/edgecloud-experiment/monitor/samples-YYYYMMDD.jsonl` | 13-day retention, gzipped daily, 128 MiB cap | Historical 1-minute container readiness, DNS/HTTPS control-plane latency, and workload samples |
@@ -308,6 +321,7 @@ The probe reports the installed client and the newest one in Theta's apt index a
 
 Written for App Type Standard v2 (`schema_version: 2`, `requires_nfleet: "0.2.0"`):
 
+- **Cluster use (`provider_state`):** `impaired` marks the app DEGRADED while the GPU discovery worker or the cluster's internal API keeps failing (3.7).
 - **Native units:** `price_hr` and `controller_price_hr` are sent in Theta's 1/10,000 USD integers (`scale: 4`); `wallet_tfuelwei` and `wallet_thetawei` are whole wei (`scale: 18`); `job_completed` events emit top-level `"id"` (`deduplicate: true`), `fields.reward_usd` as Theta reports it, and the raw record under `source`.
 - **Candidate pool state (`candidate_pool_state`):** Distinguishes `listed` (in `/community/nodes?env=prod`), `rented` (off-pool while a dedicated `user-*` customer deployment occupies the GPU), `relisting` (15-minute grace period after a workload finishes while Theta re-lists the node, polling every 60 s), and `unlisted` (flagged `not as expected`).
 - **GPU & pod health (`DEGRADED` rules):** Flags cordoned nodes (`schedulable: false`), Kubernetes pressure conditions (`node_under_pressure`), control-plane loss (`control_plane_ok: false`), GPU contention (`gpu_contention`, standard slot `gpu.contended`), stale unlinked NVIDIA driver mounts after a host driver update awaiting reboot (`gpu_mounts_stale`), eviction churn (`pod_eviction_churn`), and non-OOM `ondemand` pod `StartError`/`CrashLoopBackOff` loops (`ondemand_pod_crashloop`).
