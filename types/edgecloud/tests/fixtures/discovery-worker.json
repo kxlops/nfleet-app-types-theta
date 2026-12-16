@@ -1,0 +1,38 @@
+{
+ "_note": "The GPU operator's node-feature-discovery worker and the cluster's own API service as kubectl gives them to the kubelet's credentials, cut to the fields the probe reads. The field names, labels, owner and service port are from a real node; the pod name suffix, uid, times and the service address are made up.",
+ "pod": {
+  "metadata": {
+   "namespace": "gpu-operator",
+   "name": "gpu-operator-node-feature-discovery-worker-aaaaa",
+   "uid": "worker-1",
+   "creationTimestamp": "2026-01-10T00:00:00Z",
+   "labels": {
+    "app.kubernetes.io/instance": "gpu-operator",
+    "app.kubernetes.io/name": "node-feature-discovery",
+    "pod-template-generation": "2",
+    "role": "worker"
+   },
+   "ownerReferences": [{"kind": "DaemonSet", "name": "gpu-operator-node-feature-discovery-worker"}]
+  },
+  "status": {
+   "phase": "Running",
+   "conditions": [{"type": "Ready", "status": "True", "lastTransitionTime": "2026-01-10T00:00:30Z"}],
+   "containerStatuses": [
+    {
+     "name": "worker",
+     "ready": true,
+     "restartCount": 20,
+     "state": {"running": {"startedAt": "2026-01-10T00:00:20Z"}},
+     "lastState": {"terminated": {"exitCode": 1, "reason": "Error", "finishedAt": "2026-01-10T00:00:10Z"}}
+    }
+   ]
+  }
+ },
+ "service": {
+  "spec": {
+   "type": "ClusterIP",
+   "clusterIP": "192.0.2.1",
+   "ports": [{"name": "https", "port": 443, "protocol": "TCP", "targetPort": 6443}]
+  }
+ }
+}

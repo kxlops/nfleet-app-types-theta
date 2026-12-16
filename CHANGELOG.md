@@ -6,6 +6,20 @@ and the archive with its SHA-256. nfleet installs the same archive from the cata
 
 This file is not part of any package, so editing it changes no type's version.
 
+## edgecloud 0.6.0
+
+- A node that looks ready while Theta's cluster cannot use it is now degraded, and the alert says
+  why (`provider_state: impaired`). Once a minute the probe looks at the GPU discovery worker, also
+  across replaced pods, and asks the cluster's internal API through the cluster tunnel.
+- A fault has to last: 3 restarts or 3 failed replacements of the worker in 15 minutes, 5 minutes
+  not ready, or 3 failed API checks over 2 minutes. It clears after 3 healthy checks in a row.
+  Missing data neither raises nor clears it.
+- New section "Cluster and GPU discovery": the worker's state, restarts and replacements, the
+  internal API's state and the cluster tunnel's counters. "Recovery status" is now "Recovery
+  checks": the guard's result is unchanged and does not cover the above.
+- Reporting only. Recovery, the Docker healthcheck, the image and the files read at container start
+  are unchanged.
+
 ## edgenode 1.6.3
 
 - Updated the pinned `thetalabsorg/edgelauncher_mainnet` container image from `v1.4.0` to `v1.4.4`

@@ -15,6 +15,11 @@
   placeholder wallet, machine ID and balance. Kept for schema/value reference; not a line of this
   version.
 
+- `discovery-worker.json`: the GPU operator's node-feature-discovery worker pod and the cluster's
+  API service as `kubectl` gives them on a real node, cut to the fields the probe reads. The pod
+  name suffix, uid, times and service address are made up. The failures replayed from it in
+  `ProviderHealthTests` are synthetic.
+
 Not captured: `theta.GetAccount`, the EENP stake lookup and Theta's two `community` endpoints.
 The tests answer those in the shapes documented in `docs/theta-api.md`.
 
