@@ -312,3 +312,17 @@ Written for App Type Standard v2 (`schema_version: 2`, `requires_nfleet: "0.2.0"
 - **Candidate pool state (`candidate_pool_state`):** Distinguishes `listed` (in `/community/nodes?env=prod`), `rented` (off-pool while a dedicated `user-*` customer deployment occupies the GPU), `relisting` (15-minute grace period after a workload finishes while Theta re-lists the node, polling every 60 s), and `unlisted` (flagged `not as expected`).
 - **GPU & pod health (`DEGRADED` rules):** Flags cordoned nodes (`schedulable: false`), Kubernetes pressure conditions (`node_under_pressure`), control-plane loss (`control_plane_ok: false`), GPU contention (`gpu_contention`, standard slot `gpu.contended`), stale unlinked NVIDIA driver mounts after a host driver update awaiting reboot (`gpu_mounts_stale`), eviction churn (`pod_eviction_churn`), and non-OOM `ondemand` pod `StartError`/`CrashLoopBackOff` loops (`ondemand_pod_crashloop`).
 - **Work starvation warning:** `work_starved` (`standard: work.starved`) raises a warning rather than marking the node `DEGRADED`, since job demand comes from Theta's network.
+
+---
+
+## 6. Issues Seen on the Theta Provider Side
+
+Upstream Theta EdgeCloud platform behaviours observed in production that surface in telemetry or warnings even when the local container, GPU, and host are healthy.
+
+### Shard dropped from the public candidate pool (`Not in pool` / `unlisted`)
+
+- **Symptom:** A healthy, schedulable node (`node_ready: true`, `schedulable: true`, `control_plane_ok: true`, `controller_spec_drift: in_sync`) transitions from `listed` → `relisting` → `unlisted` (`Not in pool !`) after the 15-minute grace window, with `probe_warning`: `busy + unlisted shard (<shard>; candidate pool on <other-shard>)` (for example, a node on `s31` while `https://controller.thetaedgecloud.com/community/nodes?env=prod` only lists nodes on `s33`).
+- **Observed behaviour:**
+  - Theta's `/community/nodes?env=prod` candidate pool can temporarily serve only a subset of shards (e.g., `s33` only, with `0` nodes from `s31`), causing non-rented nodes on the omitted shard to drop out of the public pool together.
+  - Affected nodes remain connected to their shard's control plane and can still receive `ondemand/*` pods (`active_jobs >= 1`). Because only dedicated `user-*` deployments classify a node as `rented`, a node running an `ondemand/*` pod on an omitted shard still reports `unlisted` (`Not in pool !`).
+- **Operator action:** None required locally — restarting or recreating the container will not move an already-registered node to another shard. Confirm by inspecting the shards returned by `https://controller.thetaedgecloud.com/community/nodes?env=prod` (or `nfleet type tool edgecloud:market`); the state clears automatically once Theta re-includes the shard in the public candidate pool.
