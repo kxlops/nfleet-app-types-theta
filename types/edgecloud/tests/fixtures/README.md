@@ -2,6 +2,10 @@
 
 ## Captured
 
+- `captured-empty-jobs-page.json`: pagination metadata and the empty jobs list projected from
+  a real local `edgecloud.GetJobs` answer. The client reports `total: 0`, `max_page: -1`, page 0,
+  `first: true` and `last: false`. All included values retain their native form; interval times
+  and the reward sum are omitted. No account, machine or record identifiers are included.
 - `captured-edgecloud-answers.json`: captured EdgeCloud local RPC responses
   (`edgecloud.GetStatus`, `edgecloud.GetJobs`, `edgecloud.GetDeployments`, `edgecloud.GetRewards`)
   and the body of Theta's `pending_reward_usd` answer, sanitized for publication. Wallet address,

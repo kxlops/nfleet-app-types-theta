@@ -9,6 +9,154 @@ Self-contained `nfleet` App Type for running the **Theta EdgeCloud GPU & Kuberne
 
 All image build steps, provider recovery timers, onboarding automation, telemetry probes, and archive migration profiles live inside `types/edgecloud/` so nothing is installed directly on the host OS and version upgrades happen from one place.
 
+## Status freshness diagnostics
+
+The app reports two separate facts. **RPC readiness** says whether the EdgeCloud client
+returned a usable status. **Provider state**, Kubernetes readiness and active workloads describe
+the local node. When Theta's status fails, nfleet shows a warning or degraded depending on the
+error and the node's own checks, as described below. The probe does not stop work or request a restart.
+
+| Status reporting | Evidence | Can satisfy RPC readiness? |
+| --- | --- | --- |
+| Fresh | Live answer for the expected identity with all four check fields | Yes, subject to the checks themselves |
+| Cached | Matching complete SQLite answer under 45 seconds old, within this container's uptime, matching the last successful normal probe time with no outstanding failure | Yes, with the original age displayed |
+| Delayed | Failed fetch with an answer up to 180 seconds old, or a recorded failure still outstanding | No |
+| Unavailable | No usable answer; the detail says when Theta last answered | No |
+
+Only a successful normal live probe clears a recorded failure. A check run, history read,
+lock wait or cache hit cannot clear it. SQLite stores attempts, successes, safe error classes,
+known HTTP status and consecutive failures per wallet and machine. The Overview and Metrics
+show the source and original observation age. A matching SQLite fallback up to 180 seconds old
+can supply the last reported payload for inspection. Recovery and monitor files can contain
+copied checks, so their original RPC time remains unknown, and they are a source only while the
+ledger holds no answer at all. Neither fallback supplies current RPC checks. While the status fails,
+`price_hr` is the node's own label `price-hr`. When it differs from the configured price, that one is set
+in the runs whose status call ended in a history 503, on a node Theta has accepted before (0.6.16).
+`price_warning` names both prices while the label shows another one. The label is read up to 180 seconds
+late, so the warning can appear for a run or two after the price was set. The monitor's
+`prolonged_unhealthy` is left out while the status is all it misses. An explicit identity conflict also blocks history reads.
+
+Kubernetes uses the newer eligible node observation from recovery or monitor within 180 seconds,
+with direct node reads when needed. Future and expired samples are ignored. Market listing and
+node spec expire separately after five minutes, with a one-minute pool recheck while off pool
+and without a dedicated deployment. Missing evidence leaves the corresponding state unknown.
+A balance refresh cannot renew staking status. Reused balances and pending rewards show their
+original observation times. Gaps that could hide paid activity suppress the 48-hour starvation
+warning and leave that condition unknown until coverage or a recent payment settles it.
+
+Workspace owners can also read the warning through the local `nfleet --local-owner status -v`
+route, without remote controller/token flags or `NFLEET_CONTROLLER`, `NFLEET_API_TOKEN`, or
+`NFLEET_API_TOKEN_FILE` environment settings. Remote `status -v` and
+`status --json` currently use a compact inventory response that omits these diagnostic details;
+use the authorized app Overview or Metrics view, or the local owner's verbose route, for the
+explanation. This is a generic CLI presentation limitation, separate from source collection.
+
+Theta's status also asks for the node's recent jobs, and answers 503 when that part is busy or
+times out. Since 0.6.12 this alone does not degrade the app: it stays ready with a warning while
+all of these hold.
+
+- The last attempt, at most 15 minutes ago, ended in a history-busy or history-timeout 503. One call
+  that got no answer in our own eight seconds is judged by the attempt before it; a second in a row
+  degrades the app, because a client that hangs on the node looks the same. So does a run right after
+  the first that cannot make its call because the recovery timer holds the RPC lock.
+- The last status Theta gave for this wallet and machine had all four checks complete, at any age.
+- Kubernetes has the node ready with a GPU, the cluster's internal API answered from it within
+  five minutes, and the provider checks (3.7) report no fault. The startup grace has passed.
+
+The checks only the status can answer (RPC, connection, GPU detected and verified, network test)
+are then left out of the sample, and **EdgeCloud RPC** stays No. Every condition in `degraded_when`
+still degrades the app, and its reason comes first in the warning. So does a stopped service, a node
+Kubernetes does not have ready, or no GPU to give out. An on-demand check judges its own
+failure first. It is not stored, so it cannot clear one: right after an unanswered call it can say not ready
+while the app is.
+
+After three consecutive failed normal status requests, a latest history-busy or
+history-timeout 503 defers the next normal status attempt until five minutes after
+the previous attempt. This can delay detection of recovery. The probe continues local
+health checks and independent history reads. A deferred sample has no new latency,
+retains the failure and its RPC state stays unverified. A normal live success restores
+the usual cadence. Recovery and monitor timers retain their own independent checks.
+
+### Optional polling comparison
+
+Inside one running container, create a private directory with
+`install -d -m 700 /run/edgecloud-status-trial` and start a comparison with
+`date +%s > /run/edgecloud-status-trial/start`. The marker is optional.
+Allow one minute for the probe to instrument the running monitor and recovery script copies.
+Measure five minutes with the normal policy, 30 minutes with reduced retries even on a
+first history 503, then five minutes with the normal policy. After a history busy or timeout HTTP 503, only the normal probe waits
+until five minutes since its last status attempt. A normal live success restores the usual
+cadence immediately. Skips preserve the error and readiness rules and report null latency.
+The probe still collects local health and history. Recovery, monitor and Docker checks
+continue on schedule. A recovery or monitor answer cannot clear the probe's failure.
+
+The temporary `calls` file in that directory records one line per completed local RPC call
+or lock failure with Unix start milliseconds, caller, outcome and elapsed milliseconds
+including the lock wait. Exclude `lock_busy` and `unsent` from request counts. Count
+`jobs`, `deployments` and `price` separately from status callers. An `answer` describes a
+response before readiness validation. This file cannot count the client's own upstream
+retries. Check both timer copies for `trial_status` before interpreting a zero count.
+The next probe after expiry or removal of the start file restores the original script
+copies. The timer instrumentation also expires independently at minute 41. Results stay
+in the container's temporary filesystem until removed or the container stops.
+
+### History coverage
+
+Earnings has a **History coverage** section for jobs and deployments separately; every diagnostic
+is also on Metrics. Each stream retains its last full-sync attempt, last successful read, safe
+error class/HTTP code and consecutive failures in the existing observation database. The current
+run reports whether it synced, was not due, lacked live status, ran out of budget, waited for the
+RPC lock or was a check run. Skips neither count as attempts nor clear a recorded failure.
+
+The shown interval is the checkpoint as stored: older checkpoints are retained, not retroactively
+reverified, and data outside that interval is not certified. A current interval means its end is
+within the normal five-minute sync cadence with no outstanding full-sync failure; it does not
+assert complete all-time history. A missing checkpoint is unknown. A stale interval or failed
+sync is incomplete. Recent records and ledger totals remain available through a history failure,
+but receiving recent records cannot move the checkpoint or prove that an older gap is filled.
+
+New checkpoint advances require well-formed pages and the stated count of distinct records;
+a missing or incomplete final page is an error, while a valid empty interval can advance coverage.
+The client's zero-page form (`total: 0`, `max_page: -1`, page 0, `first: true`, `last: false`)
+is also a complete empty answer. It is distinct from an empty page in an unfinished nonzero scan.
+History coverage gates the starvation warning independently of RPC readiness.
+
+Since 0.6.7, history reads can run when GetStatus fails if the local service is active and its
+identity is known. Jobs use request windows of at most one hour; deployments use at most one day.
+An overly dense window, or one that fails other than busy, shrinks, while successful windows are committed separately.
+The next unfinished window and its fixed target survive probe restarts and budget stops. Normal
+refresh still rereads a day of history, in bounded pieces, without moving a coverage watermark
+backwards. A new ledger starts at the earliest known record or the preceding day; it does not
+infer or certify unknown all-time history.
+
+The jobs client can return page zero for several requested page numbers. Request RPC
+page 1 (upstream page 0). For a partial first page of 25 jobs, request the same interval
+once at its reported total, up to 200 jobs. Require the original IDs to be present, the
+same total, a final page, matching interval when echoed, and that many distinct IDs.
+A larger or truncated interval shrinks. At the minimum window, unresolved capacity
+remains an explicit error. Deployments continue to use zero-based pagination.
+
+History request starts are spaced by at least half a second within the probe. When
+coverage is over a day behind, each source stops after eight complete windows per run
+to limit catch-up traffic. A pacing stop retains the cursor and window size.
+A busy answer is an immediate refusal, in spells of a few seconds: the read is asked again after 1,
+2 and 4 seconds when at least two seconds would be left for it. Refusals never slow down the next
+batch, and do not count towards the back-off of a later failure of another kind.
+Each source has independent retry timing: normal attempts are five minutes apart. A batch that finds the
+RPC lock taken before it read anything is due again at the next run. A batch that
+fails otherwise before it completes a window backs off with jitter up to 30 minutes; one that completed a
+window keeps the cadence, and its size unless the time budget ran out. While the status gives no recent jobs, each jobs batch first
+reads the newest hour, also when its window is reduced, without moving coverage. When that read times out
+or has too many jobs, the coverage windows are still read and the batch reports the failure. Batches are capped at 64 calls and completed windows per
+source, share the remaining probe budget, and reserve four seconds for other work. RPC timeout
+includes lock wait. Due history runs before optional market/pending lookups so those cannot
+indefinitely starve catch-up. Skipped market checks are unknown. Pending rewards can be held
+with their last observation time. Metrics includes next-attempt time, current window size and the unfinished scan interval.
+A full valid batch that reaches its cap can double a reduced window toward the source limit;
+it ends the count of earlier
+failures and leaves the gap open, and budget-stopped batches do not grow windows.
+No history work runs in check mode, and a successful history read cannot clear a GetStatus failure.
+
 ---
 
 ## 1. Packaging an Existing EdgeCloud Node into a `.zip` Archive
@@ -205,17 +353,14 @@ Before handing `PID 1` over to `exec /sbin/init`, `build/boot.sh` performs sever
 
 ### 3.5 Telemetry Probe, Upstream APIs & Slow RPC Handling (`runtime/probe.py`)
 
-Theta's `edgecloud.GetStatus` JSON-RPC endpoint (`http://127.0.0.1:9545/rpc`) queries Theta's remote control plane synchronously on each call, processes requests **serially**, and routinely takes **8–12 seconds** to respond:
-- **Preventing Local 3-Way RPC Stampedes (`flock` + Shared SQLite Cache + Staggered Timers):**
-  - Inside the container, three periodic processes inspect node readiness: `nfleet-node` (`probe.py`, every 60s), `edgecloud-recovery.timer` (`recovery.sh`, every 60s), and `edgecloud-monitor.timer` (`monitor.sh`).
-  - If all three run on a 60s period at the same second (e.g., `:27`–`:30`) and each independently fires a live `edgecloud.GetStatus` RPC call (~9.5s each), the third caller in the queue waits `2 × 9.5s ≈ 19s`, exceeding its `15s` timeout (`rpc_latency_ms: 15017`, `rpc_error: "timed out"`). Worse, if `monitor.sh` wins the socket ahead of `recovery.sh`, `recovery.sh` also times out and writes `"connection_status": "unknown"` into `/var/lib/edgecloud-experiment/recovery/status.json`, defeating the recovery cache fallback and causing false-positive `DEGRADED` status after 3 minutes even while customer GPU workloads are running normally.
-  - To prevent this stampede:
-    1. **Shared 45s SQLite Snapshot Reuse:** Before making a live `edgecloud.GetStatus` RPC call, `probe.py`, `recovery.sh`, and `monitor.sh` all check `observations.sqlite3` (`status_snapshots` `<= 45s` old) — and `monitor.sh` also checks `recovery/status.json` (`<= 45s` old) — so at most **one** live `GetStatus` RPC call is needed per minute across all three tools.
-    2. **Cross-Process RPC Lock (`/run/lock/edgecloud-rpc.lock`):** All live `edgecloud.GetStatus` calls across `probe.py`, `recovery.sh`, and `monitor.sh` acquire a shared `flock` lock (`/run/lock/edgecloud-rpc.lock`) with bounded wait time so calls never pile up concurrently on the single-threaded RPC daemon.
-    3. **Staggered Systemd Timer Cadence:** `edgecloud-monitor.timer` uses `OnUnitActiveSec=67s` (prime-offset from `edgecloud-recovery.timer`'s `60s` and `nfleet-node`'s `60s` poll loop) so the two container timers never stay phase-locked on the same second.
-    4. **Dual Recovery + Monitor Fallback (`<= 180s`):** If a live `edgecloud.GetStatus` call still times out during transient control-plane lag, `probe.py` falls back to `observations.sqlite3` (`sqlite_cache`), `/var/lib/edgecloud-experiment/recovery/status.json`, **or** `/var/lib/edgecloud-experiment/monitor/status.json` (`<= 180s` old) so the node never falsely flaps to `DEGRADED`.
+The probe, recovery timer and monitor share the local client's RPC lock. A slow upstream
+history request can hold up other callers. A lock wait indicates local contention and is
+recorded separately from a failed live request. Staggered timers and snapshot reuse reduce
+overlap without guaranteeing one request per minute. The status freshness rules above govern
+nfleet readiness independently of Docker's healthcheck and the service recovery policy.
+
 - **Monitor state (`monitor/state.json`):** `monitor.sh` reads only its current schema `{streak, last_snapshot, last_sample, workloads}`. Any other file raises `monitor_state_invalid` and is kept for inspection; delete it and the next run starts a fresh one.
-- **Cloudflare-Protected Theta REST APIs (`User-Agent: nfleet-probe/2.0`):** Queries pending USD rewards (`api.thetaedgecloud.com/rewardCommunityNodes/pending_reward_usd/<wallet>/<machine_id>`, cached for `120s` only on fresh HTTP responses), wallet TFUEL/THETA balance (`theta-bridge-wallet-partner.thetatoken.org/rpc`), and EENP staking status (`explorer-api.thetatoken.org/api/stake/haseenpstake/<wallet>`, reading `body.hasEenpStake`) with an explicit `User-Agent` header so Cloudflare WAF never blocks probe requests with `HTTP 403`.
+- **Cloudflare-Protected Theta REST APIs (`User-Agent: nfleet-probe/2.0`):** Queries pending USD rewards (`api.thetaedgecloud.com/rewardCommunityNodes/pending_reward_usd/<wallet>/<machine_id>`, cached for `120s` only on fresh HTTP responses), wallet TFUEL/THETA balance (`theta-bridge-wallet-partner.thetatoken.org/rpc`), and EENP staking status (`explorer-api.thetatoken.org/api/stake/haseenpstake/<wallet>`, reading `body.hasEenpStake`) with an explicit `User-Agent` header.
 - **Pod-Level Active Workload Counting:** `count_customer_containers()` deduplicates running non-platform containers by Kubernetes pod identity (`io.kubernetes.pod.uid` or `namespace/pod.name`), so customer deployments with helper/init containers (such as `ensure-ssh-permissions`) are counted accurately as a single active pod (`active_jobs`).
 - **GPU Hourly Rate Reconciliation (`resources.gpu.price`):** Theta EdgeCloud automatically assigns a default hourly rental rate based on the detected GPU model (`onthetaedgecloud.com/price-hr`, in `1/10,000 USD` units where `2000` = `$0.20/hr`). In `apps/<id>/app.yaml`, `settings.resources.gpu.price` is materialized and defaults to `null` (preserving EdgeCloud's card-assigned rate). When set to a USD/hr number (e.g. `price: 0.20`, matching `edgecloud set --price 0.20`), `probe.py` converts it to `int(round(price * 10000))` and reconciles any drift via `edgecloud.SetPrice` once the node is connected and `/etc/kubernetes/kubelet.conf` is present.
 - **Node scheduling & control-plane metrics (0.3.2):** the probe reads taints and pressure conditions from the fresh monitor sample (or from `kubectl get node` when it falls back to it) and reports:
@@ -226,7 +371,7 @@ Theta's `edgecloud.GetStatus` JSON-RPC endpoint (`http://127.0.0.1:9545/rpc`) qu
 
   `schedulable` is the first column of the Clients table. It is authoritative; the taint list only supplies `cordoned_since`, because the monitor sample can lag a just-lifted cordon by a minute (0.3.3).
 - **Eviction churn is DEGRADED (0.3.9):** `evicted_pods_30m` counts customer pods with `status.reason: Evicted` on this node in the last 30 minutes; three or more set `pod_eviction_churn`, name the `evicting_workload` (ReplicaSet) and the `last_eviction_reason`, mark the node DEGRADED and emit one `pod_eviction_churn` event per episode (plus `pod_eviction_churn_cleared`). `restart_cordon_seconds` / `last_restart_uncordon_at` and the `node_uncordoned_after_restart` event come from `last-uncordon.json` (3.4), so every restart's cordon window is visible in the dashboard's event list.
-- **No paid work is a warning (0.3.4):** `work_starved` (workload pods scheduled but nothing paid for 48h) no longer marks the node DEGRADED. Demand comes from Theta, not the node, so the probe only adds a `probe_warning` and nfleet shows the app as **WARNING** while nothing else is wrong.
+- **No paid work is a warning (0.3.4; active rental accrual 0.6.3):** `work_starved` (workload pods scheduled but no completed paid job or positive rental reward revision for 48h) no longer marks the node DEGRADED. Demand comes from Theta, not the node, so the probe only adds a `probe_warning` and nfleet shows the app as **WARNING** while nothing else is wrong. A running rental whose reward keeps increasing updates `reward_changed_at` without moving its event timestamp, so multi-day rentals do not trigger a false warning.
 - **DEGRADED rules (0.3.2):** a connected node turns **DEGRADED**, and `probe_warning` says why, when it is cordoned (`schedulable: false`), under Memory/Disk/PID pressure (`node_under_pressure`), cannot reach the control plane (`control_plane_ok: false`), or kubelet keeps evicting customer pods (`pod_eviction_churn`, 0.3.9). The same applies to GPU contention, as before. `schedulable` used to be a connecting check, but any failing check pins nfleet at CONNECTING, so a cordoned node never showed as degraded. Right after a recreate the node shows DEGRADED for a minute or two, until recovery uncordons it.
 - **Non-Consuming Readiness Checks (`NFLEET_PROBE_MODE=check`):** One-shot readiness probes executed by `nfleet` CLI lifecycle commands (`deploy`, `start`, `move`, `backup`) pass `NFLEET_PROBE_MODE=check`, skipping `claim_unemitted_events()` so CLI checks never consume `job_completed` outbox events before `nfleet-node` collects them.
 
@@ -243,7 +388,7 @@ Theta's `edgecloud.GetStatus` JSON-RPC endpoint (`http://127.0.0.1:9545/rpc`) qu
 A node can be registered, Ready, listed and pass every recovery check while Theta's cluster cannot use it: the GPU operator's node-feature-discovery worker fails without end, or the cluster tunnel no longer carries traffic although the public control plane answers. The probe reports this and repairs nothing.
 
 - **One sample a minute, two parts:** the discovery worker (from the pod list the probe reads anyway) and one `GET /version` to the cluster's own API service. The service's address is read from the cluster (`default/kubernetes`, kept for an hour, never a public address), the answer is verified with the cluster's CA, and no credentials are sent. The request runs beside the `GetStatus` call, so a timeout takes none of the probe's 24 seconds.
-- **A fault that lasts makes the app DEGRADED** (`provider_state: impaired`): 3 new restarts or 3 failed replacements in 15 minutes, 5 minutes not ready, or 3 failed API checks in a row over at least 2 minutes. It is one episode across replaced pods and ends after 3 healthy checks in a row of every part that failed.
+- **A fault that lasts makes the app DEGRADED** (`provider_state: impaired`): 3 new restarts or 3 failed replacements in 15 minutes, 5 minutes not ready, or 3 failed API checks in a row over at least 2 minutes. It is one episode across replaced pods. It starts at the oldest known time of its parts, also when that part joins later, and ends after 3 healthy checks in a row of every part that failed.
 - **Restarts are counted from one sample to the next** on the same pod. A worker with an old count of 20 that is ready is healthy. A replaced worker counts only when it was failing when last seen, so a rollout does not.
 - **Unknown is neither a fault nor health.** It is shown after 3 samples and warned of after 15 minutes, only on a node where that part was read before. A TLS answer that does not verify is unknown, because the network did answer.
 - **Startup grace:** failures inside `startup_grace_seconds` are not counted.
@@ -252,7 +397,7 @@ A node can be registered, Ready, listed and pass every recovery check while Thet
 
 ### 3.8 In-Container Diagnostic Logs (Bounded)
 
-All diagnostic logs inside the container live under `/var/lib/edgecloud-experiment/` with strict size bounds:
+Persistent diagnostic logs inside the container live under `/var/lib/edgecloud-experiment/` with strict size bounds:
 
 | Path Inside Container | Rotation / Bound | Contents |
 | :--- | :--- | :--- |
@@ -280,6 +425,7 @@ The probe reports the installed client and the newest one in Theta's apt index a
 | Client | Type | Package changes |
 |---|---|---|
 | 0.1.30 | 0.3.2 | New `kubelet.service.d/20-edgecloud-clock.conf` (`ExecStartPre=/usr/local/bin/edgecloud kubelet-clock-guard`), `postinst`/`postrm` that only `daemon-reload`. `edgecloud.service` and `edgecloud-service-script.sh` unchanged. 0.1.29 was skipped. |
+| 0.1.32 | 0.6.2 | Only the binary changed; scripts, units and dependencies are those of 0.1.30. From 0.1.31: missing or empty `THETA-*` firewall chains are rebuilt (0.1.30 could only move a chain's jump rule, and logged `Error moving THETA-...` when the chain was gone). From 0.1.32: `edgecloud changelog` and `edgecloud update`; nothing updates by itself, and the image stays the source of the version. 0.1.31 was skipped. |
 
 ---
 
@@ -322,7 +468,7 @@ The probe reports the installed client and the newest one in Theta's apt index a
 Written for App Type Standard v2 (`schema_version: 2`, `requires_nfleet: "0.2.0"`):
 
 - **Cluster use (`provider_state`):** `impaired` marks the app DEGRADED while the GPU discovery worker or the cluster's internal API keeps failing (3.7).
-- **Native units:** `price_hr` and `controller_price_hr` are sent in Theta's 1/10,000 USD integers (`scale: 4`); `wallet_tfuelwei` and `wallet_thetawei` are whole wei (`scale: 18`); `job_completed` events emit top-level `"id"` (`deduplicate: true`), `fields.reward_usd` as Theta reports it, and the raw record under `source`.
+- **Native units & accrual (0.6.3):** `price_hr` and `controller_price_hr` are sent in Theta's 1/10,000 USD integers (`scale: 4`); `wallet_tfuelwei` and `wallet_thetawei` are whole wei (`scale: 18`); `job_completed` events emit top-level `"id"` (`deduplicate: true`), `fields.reward_usd` as Theta reports it, and the raw record under `source` (listed on the Earnings tab). Period and daily Earned charts follow the rise of `recorded_total_usd` (split into `recorded_jobs_usd` and `recorded_deployments_usd`) so multi-day rentals are booked on the days they accrue.
 - **Candidate pool state (`candidate_pool_state`):** Distinguishes `listed` (in `/community/nodes?env=prod`), `rented` (off-pool while a dedicated `user-*` customer deployment occupies the GPU), `relisting` (15-minute grace period after a workload finishes while Theta re-lists the node, polling every 60 s), and `unlisted` (flagged `not as expected`).
 - **GPU & pod health (`DEGRADED` rules):** Flags cordoned nodes (`schedulable: false`), Kubernetes pressure conditions (`node_under_pressure`), control-plane loss (`control_plane_ok: false`), GPU contention (`gpu_contention`, standard slot `gpu.contended`), stale unlinked NVIDIA driver mounts after a host driver update awaiting reboot (`gpu_mounts_stale`), eviction churn (`pod_eviction_churn`), and non-OOM `ondemand` pod `StartError`/`CrashLoopBackOff` loops (`ondemand_pod_crashloop`).
 - **Work starvation warning:** `work_starved` (`standard: work.starved`) raises a warning rather than marking the node `DEGRADED`, since job demand comes from Theta's network.

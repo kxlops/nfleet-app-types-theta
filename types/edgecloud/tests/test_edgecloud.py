@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copy
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 import io
 import json
@@ -27,6 +28,7 @@ sys.path.insert(0, str(TOOLS_DIR))
 
 import convert  # noqa: E402
 import market  # noqa: E402
+import observation_store  # noqa: E402
 from observation_store import Store, UnreadableRecord, iso_z  # noqa: E402
 from observation_sync import sync_kind  # noqa: E402
 import probe  # noqa: E402
@@ -127,7 +129,12 @@ class _Answer:
 
 def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, theta_answers: bool = True,
                     wallet: str = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", mode: str = "",
-                    worker: dict | None = None, api: dict | None = None) -> dict:
+                    worker: dict | None = None, api: dict | None = None,
+                    status_error: Exception | None = None, recovery_health: dict | None = None,
+                    history_errors: dict | None = None, history_answers: dict | None = None,
+                    probe_budget: float = 24.0, rpc_service_ready: bool = True,
+                    uptime: int = 600, node: dict | None = None,
+                    price: float | None = None, set_price: Callable[[dict], None] | None = None) -> dict:
     """One whole run of collect_probe at a set time, in a folder of its own.
 
     The node's RPC answers as captured-edgecloud-answers.json holds them; Theta's public addresses
@@ -139,9 +146,25 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
     tmp.mkdir(parents=True, exist_ok=True)
 
     def rpc(method: str, params: list | None = None, timeout: float = 15.0) -> dict:
+        if method == "edgecloud.GetStatus" and status_error is not None:
+            raise status_error
+        if method == "edgecloud.SetPrice" and set_price is not None:
+            set_price(params[0])
+            return dict(params[0])
+        if method in (history_errors or {}):
+            raise history_errors[method]
+        if method in (history_answers or {}):
+            return copy.deepcopy(history_answers[method])
         if not node_answers:
             raise RuntimeError("rpc down")
-        return copy.deepcopy(captured[method])
+        response = copy.deepcopy(captured[method])
+        if method in ("edgecloud.GetJobs", "edgecloud.GetDeployments"):
+            expected = 1 if method == "edgecloud.GetJobs" else 0
+            if params[0]["page"] != expected:
+                raise AssertionError("wrong first RPC page")
+            # Echo the requested interval as the client does on a live page.
+            response.update(start=params[0]["start"], end=params[0]["end"])
+        return response
 
     def urlopen(req, timeout: float = 0):
         url = req.full_url if hasattr(req, "full_url") else str(req)
@@ -176,7 +199,7 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
         "node_ready": node_answers, "disk_pressure": False, "schedulable": node_answers,
         "gpu_allocatable": 1 if node_answers else 0, "active_jobs": 1 if node_answers else 0,
         "recovery_reason": "active_workload" if node_answers else "initializing", "recovery_budget_used": 0,
-        "recovery_fresh": node_answers, "recovery_health": {},
+        "recovery_fresh": node_answers, "recovery_health": recovery_health or {},
     }
     if node_answers:
         k8s_info.update(
@@ -185,6 +208,7 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
             monitor={"dns": {"ok": True, "elapsed_ms": 89}, "https": {"ok": True, "http_code": 403, "total_seconds": 0.183892},
                      "alerts": []},
         )
+    k8s_info.update(node or {})
     pods = [{"metadata": {"namespace": "ondemand", "name": "oda-sd-1"},
              "status": {"phase": "Running", "containerStatuses": [{"name": "c", "restartCount": 0, "state": {"running": {}}}]}},
             worker or worker_pod(restarts=20)]
@@ -193,8 +217,17 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
     if node_answers and not uncordon_file.exists():
         uncordon_file.write_text(json.dumps({"at": "2026-10-17T02:10:21Z", "cordoned_at": "2026-10-17T02:09:31Z",
                                              "cordoned_seconds": 50, "seconds_after_boot": 19, "by": "uncordon-service"}), encoding="utf-8")
+    pending = tmp / "pending-cache.json"
+    pending_before = pending.stat().st_mtime_ns if pending.exists() else None
     real_market = probe.fetch_theta_market_info
     real_price = probe.reconcile_configured_price
+    real_target = probe.configured_target_price_hr
+    # A configured price, and the kubeconfig a registered node has.
+    node_json, kubeconfig = tmp / "no-node.json", tmp / "no-kubeconfig"
+    if price is not None:
+        node_json, kubeconfig = tmp / "node.json", tmp / "kubelet.conf"
+        node_json.write_text(json.dumps({"application": {"gpu_price": price}}), encoding="utf-8")
+        kubeconfig.write_text("", encoding="utf-8")
     real_mounts = probe.evaluate_nvidia_mounts
     with patch.multiple(
         probe,
@@ -205,12 +238,13 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
         EVENT_STAMP_DIR=tmp,
         LAST_UNCORDON_FILE=uncordon_file,
         PROVIDER_HEALTH_FILE=tmp / "provider-health.json",
+        PROBE_BUDGET_SECONDS=probe_budget,
         start_internal_api_check=lambda state, cluster, now: (lambda wait: copy.deepcopy(api) if node_answers else None),
         read_tunnel_counters=lambda: {"rx_bytes": 122681236, "tx_bytes": 126826308, "tx_dropped": 1} if node_answers else None,
         sync_runtime_scripts=lambda: None,
-        container_uptime_seconds=lambda: 600 if node_answers else 20,
+        container_uptime_seconds=lambda: uptime if node_answers else 20,
         systemd_running=lambda: True,
-        service_active=lambda unit: node_answers,
+        service_active=lambda unit: node_answers and (unit != "edgecloud" or rpc_service_ready),
         keystore_wallet_address=lambda: wallet if node_answers else "",
         read_machine_id=lambda: machine if node_answers else "",
         rpc_call=rpc,
@@ -222,7 +256,8 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
         last_exited_container_error=lambda pod: "",
         evaluate_nvidia_mounts=lambda: real_mounts(""),
         reconcile_configured_price=lambda status, connection_ok, timeout: real_price(
-            status, connection_ok, node_json_path=tmp / "no-node.json", kubeconfig_path=tmp / "no-kubeconfig", timeout=timeout),
+            status, connection_ok, node_json_path=node_json, kubeconfig_path=kubeconfig, timeout=timeout),
+        configured_target_price_hr=lambda path=None: real_target(node_json),
         fetch_theta_market_info=lambda **kw: real_market(cache_path=tmp / "market-cache.json", fetch_json=market_fetch, **kw),
         startup_grace_seconds=lambda: 300,
         installed_client_version=lambda: "",
@@ -230,11 +265,11 @@ def run_whole_probe(tmp: Path, now: datetime, *, node_answers: bool = True, thet
         append_probe_debug_log=lambda entry: None,
     ), patch.object(probe.urllib.request, "urlopen", urlopen), patch.object(probe.time, "time", lambda: now.timestamp()), patch.object(
         probe.time, "monotonic", lambda: 1000.0
-    ), patch.dict(os.environ, {"NFLEET_PROBE_MODE": mode}):
+    ), patch.object(probe.time, "sleep", lambda delay: None), patch.dict(os.environ, {"NFLEET_PROBE_MODE": mode}):
         line = probe.collect_probe()
     # The probe reads the age of Theta's pending answer from its file's time: give it the test's clock.
-    if (tmp / "pending-cache.json").exists() and theta_answers:
-        os.utime(tmp / "pending-cache.json", (now.timestamp(), now.timestamp()))
+    if pending.exists() and pending.stat().st_mtime_ns != pending_before:
+        os.utime(pending, (now.timestamp(), now.timestamp()))
     return json.loads(json.dumps(line))
 
 
@@ -251,6 +286,1006 @@ def whole_probe_lines() -> dict:
 
 
 class EdgeCloudRuntimeTests(unittest.TestCase):
+    def test_bounded_status_trial_defers_only_repeated_history_503(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        busy = RuntimeError("request failed with status code 503: Node history is busy")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(probe, "TRIAL_DIR", Path(tmp)):
+            root = Path(tmp)
+            marker = root / "start"
+            marker.write_text(str(int(now.timestamp())))
+            def sample(seconds, error=busy, mode=""):
+                return run_whole_probe(root, now + timedelta(seconds=seconds), status_error=error, mode=mode)
+
+            sample(240)
+            baseline = sample(300)["metrics"]
+            self.assertEqual(baseline["status_failure_count"], 2)
+            held = sample(360, None)
+            self.assertFalse(held["ready"])
+            m = held["metrics"]
+            self.assertFalse(m["rpc_ready"])
+            self.assertTrue(m["node_ready"])
+            self.assertIsNone(m["rpc_latency_ms"])
+            self.assertIn("deferred", m["status_reporting_detail"])
+            for key in ("status_failure_count", "status_last_attempt_at", "status_last_success_at", "status_http_status"):
+                self.assertEqual(m[key], baseline[key])
+            self.assertEqual(sample(420, None, "check")["metrics"]["probe_source"], "live_rpc")
+            self.assertEqual(sample(599)["metrics"]["status_failure_count"], 2)
+            self.assertTrue(sample(600, None)["metrics"]["rpc_ready"])
+            self.assertEqual(sample(660, TimeoutError())["metrics"]["status_error_class"], "deadline")
+            self.assertEqual(sample(720)["metrics"]["status_failure_count"], 2)
+            self.assertTrue(sample(2040, None)["metrics"]["rpc_ready"])
+            sample(2100)
+            self.assertTrue(sample(2160, None)["metrics"]["rpc_ready"])
+            self.assertIsNone(probe.trial_start(int(now.timestamp()) + 2460))
+            self.assertIsNone(probe.trial_start(int(now.timestamp()) - 1))
+            marker.write_text("invalid")
+            self.assertIsNone(probe.trial_start(int(now.timestamp())))
+
+    def test_persistent_status_503_slows_only_the_normal_probe_without_a_trial(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        busy = RuntimeError("request failed with status code 503: Node history is busy")
+        with tempfile.TemporaryDirectory() as tmp, patch.object(probe, "TRIAL_DIR", Path(tmp)):
+            root = Path(tmp)
+            for minute in range(3):
+                failed = run_whole_probe(root, now + timedelta(minutes=minute), status_error=busy)["metrics"]
+                self.assertEqual(failed["status_failure_count"], minute + 1)
+            held = run_whole_probe(root, now + timedelta(seconds=419))["metrics"]
+            self.assertFalse(held["rpc_ready"])
+            self.assertIsNone(held["rpc_latency_ms"])
+            self.assertEqual(held["status_last_attempt_at"], failed["status_last_attempt_at"])
+            self.assertIn("deferred", held["status_reporting_detail"])
+            self.assertNotIn("trial", held["status_reporting_detail"])
+            recovered = run_whole_probe(root, now + timedelta(minutes=7))["metrics"]
+            self.assertTrue(recovered["rpc_ready"])
+            self.assertEqual(recovered["status_failure_count"], 0)
+
+    def test_trial_timer_observes_only_status_and_preserves_output_and_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(probe, "TRIAL_DIR", Path(tmp)):
+            root = Path(tmp)
+            start = int(time.time())
+            (root / "start").write_text(str(start))
+            for script in ("monitor", "recovery"):
+                src = (RUNTIME_DIR / (script + ".sh")).read_bytes()
+                wrapped = probe.trial_script(src, script, start).decode()
+                subprocess.run(["bash", "-n"], input=wrapped, text=True, check=True)
+                self.assertIn("flock -n 9", wrapped)
+                self.assertIn("raw=$(trial_status -w 5", wrapped)
+                function = wrapped.split("trial_status() {", 1)[1].split("\n}", 1)[0]
+                for rc, answer, result in [(0, '{"error":"private request failed with status code 503"}', "http_503"),
+                                           (0, '{"result":{"connection_status":"complete"}}', "answer"),
+                                           (28, "", "transport_error"), (75, "", "lock_busy")]:
+                    program = ("trial_status() {" + function + "\n}\n"
+                               'flock() { printf "%s" "$ANSWER"; return "$RC"; }\n'
+                               'trial_status -w 5 unused curl')
+                    out = subprocess.run(["bash", "-c", program], text=True, capture_output=True,
+                                         env=dict(os.environ, RC=str(rc), ANSWER=answer))
+                    self.assertEqual((out.returncode, out.stdout), (rc, answer), out.stderr)
+                    log = (root / "calls").read_text()
+                    self.assertIn(f" {script} {result} ", log)
+                    self.assertNotIn("private", log)
+            probe.sync_runtime_scripts(runtime_dir=RUNTIME_DIR, sbin_dir=root)
+            self.assertIn("trial_status", (root / "experiment-monitor").read_text())
+            (root / "start").unlink()
+            probe.sync_runtime_scripts(runtime_dir=RUNTIME_DIR, sbin_dir=root)
+            self.assertEqual((root / "experiment-monitor").read_bytes(), (RUNTIME_DIR / "monitor.sh").read_bytes())
+
+    def test_valid_capped_progress_recovers_a_shrunken_window_within_the_source_limit(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        native_empty = json.loads((FIXTURES_DIR / 'captured-empty-jobs-page.json').read_text())
+        for window in (225, 3600):
+            with self.subTest(window=window), tempfile.TemporaryDirectory() as tmp:
+                store = Store(Path(tmp) / 'observations.sqlite3')
+                begin = now - timedelta(days=4)
+                store.save_checkpoint('node-a', 'jobs', begin, begin, iso_z(begin))
+                store.save_checkpoint('node-a', 'deployments', begin, now, iso_z(now))
+                store.save_history_policy('node-a', 'jobs', window, iso_z(now))
+                store.record_source_outcome('node-a', 'jobs', iso_z(now - timedelta(minutes=5)), 'invalid_payload')
+                calls = []
+                def fetch(kind, start, end, page, size, request_timeout):
+                    calls.append(kind)
+                    return native_empty
+                with patch.object(probe.time, 'monotonic', return_value=0), patch.object(probe.time, 'sleep'):
+                    m = probe.collect_history_diagnostics(store, 'node-a', now, iso_z(now), {}, False,
+                                                           24, fetch, local_ready=True)
+                self.assertEqual(calls, ['jobs'] * 9)  # the newest hour, then eight windows
+                self.assertEqual(m['history_jobs_last_result'], 'progress')
+                self.assertEqual(m['history_jobs_window_seconds'], min(3600, window * 2))
+                self.assertEqual(m['history_jobs_state'], 'incomplete')
+                # The windows were read: earlier failures are over, the gap is still open.
+                self.assertEqual((m['history_jobs_failure_count'], m['history_jobs_error_class']), (0, ''))
+                self.assertIsNotNone(m['history_jobs_refresh_from_at'])
+                store.close()
+
+    def test_history_reads_are_independent_of_a_failed_status_call(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            line = run_whole_probe(Path(tmp), now, status_error=TimeoutError('timed out'))
+            m = line['metrics']
+            self.assertEqual(m['status_reporting_state'], 'unavailable')
+            self.assertFalse(line['ready'])  # history success does not invent GetStatus readiness
+            for kind in ('jobs', 'deployments'):
+                self.assertEqual(m[f'history_{kind}_last_result'], 'success')
+                self.assertEqual(m[f'history_{kind}_state'], 'current')
+                self.assertEqual(m[f'history_{kind}_covered_through'], iso_z(now))
+
+    def test_history_retry_delay_is_independent_and_survives_probe_restart(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        error = RuntimeError('request failed with status code 503: Node history is busy')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = run_whole_probe(root, now, status_error=TimeoutError('timed out'),
+                                    history_errors={'edgecloud.GetJobs': error})['metrics']
+            self.assertEqual(first['history_jobs_failure_count'], 1)
+            self.assertEqual(first['history_jobs_window_seconds'], 3600)  # a refusal says nothing about its size
+            self.assertEqual(first['history_deployments_last_result'], 'success')
+            due = datetime.fromisoformat(first['history_jobs_next_attempt_at'].replace('Z', '+00:00'))
+            self.assertEqual((due-now).total_seconds(), 300)
+            skipped = run_whole_probe(root, now + timedelta(minutes=1),
+                history_errors={'edgecloud.GetJobs': AssertionError('retry must not be called')})['metrics']
+            self.assertEqual(skipped['history_jobs_last_result'], 'backoff')
+            self.assertEqual(skipped['history_jobs_failure_count'], 1)
+            self.assertEqual(skipped['history_jobs_last_attempt_at'], iso_z(now))
+            restored = run_whole_probe(root, now + timedelta(minutes=10))['metrics']
+            self.assertEqual(restored['history_jobs_last_result'], 'success')
+            self.assertEqual(restored['history_jobs_failure_count'], 0)
+            self.assertEqual(restored['history_jobs_error_class'], '')
+
+    def history_run(self, store, now, answer, clock=None, budget=20, read_seconds=0.05):
+        """One batch with a clock of its own; answer(number, kind, start, end) gives or raises (at once)."""
+        clock, calls = clock or [0.0], []
+        def fetch(kind, start, end, page, size, request_timeout):
+            calls.append((kind, start, end, clock[0]))
+            clock[0] += 0.05
+            page = answer(len([c for c in calls if c[0] == kind]), kind, start, end)
+            clock[0] += read_seconds - 0.05
+            return page
+        with patch.object(probe.time, "monotonic", side_effect=lambda: clock[0]), patch.object(
+                probe.time, "sleep", side_effect=lambda d: clock.__setitem__(0, clock[0] + d)):
+            m = probe.collect_history_diagnostics(store, "node-a", now, iso_z(now), {}, False,
+                                                  clock[0] + budget, fetch, local_ready=True)
+        return m, [c for c in calls if c[0] == "jobs"]
+
+    def test_a_busy_answer_is_asked_again_and_does_not_end_the_batch(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        busy = RuntimeError("request failed with status code 503: Node history is busy")
+        empty = lambda kind: {"total": 0, "last": True, kind: []}
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "observations.sqlite3")
+            begin = now - timedelta(days=4)
+            store.save_checkpoint("node-a", "jobs", begin, begin, iso_z(begin))
+            store.save_checkpoint("node-a", "deployments", begin, now, iso_z(now))
+            def every_third_is_refused(n, kind, start, end):
+                if n % 3 == 0:
+                    raise busy
+                return empty(kind)
+            m, calls = self.history_run(store, now, every_third_is_refused)
+            self.assertEqual((m["history_jobs_last_result"], m["history_jobs_failure_count"]), ("progress", 0))
+            self.assertEqual(m["history_jobs_covered_through"], iso_z(begin + timedelta(hours=8) - timedelta(seconds=7)))
+            # The same interval is asked again, a second or more after the refusal.
+            self.assertEqual(calls[2][1:3], calls[3][1:3])
+            self.assertGreaterEqual(calls[3][3] - calls[2][3], probe.HISTORY_BUSY_WAITS[0])
+
+            # Refused every time: a failure, after a bounded number of tries.
+            later = now + timedelta(minutes=5)
+            store.save_history_policy("node-a", "jobs", 3600, iso_z(later))
+            def refuse(n, kind, start, end):
+                if kind == "jobs":
+                    raise busy
+                return empty(kind)
+            m, calls = self.history_run(store, later, refuse)
+            self.assertEqual(len(calls), 1 + len(probe.HISTORY_BUSY_WAITS))
+            self.assertGreaterEqual(calls[-1][3] - calls[0][3], 7)  # past a spell of a few seconds
+            self.assertEqual((m["history_jobs_last_result"], m["history_jobs_error_class"], m["history_jobs_failure_count"]),
+                             ("failed", "history_busy", 1))
+            # However long the streak of an earlier version is, a refusal keeps the usual cadence.
+            for minute in range(6, 60):
+                store.record_source_outcome("node-a", "jobs", iso_z(now + timedelta(minutes=minute)), "history_busy", 503)
+            later = now + timedelta(hours=1)
+            store.save_history_policy("node-a", "jobs", 240, iso_z(later))
+            m, _ = self.history_run(store, later, refuse)
+            self.assertGreater(m["history_jobs_failure_count"], 50)
+            self.assertEqual(m["history_jobs_next_attempt_at"], iso_z(later + timedelta(seconds=300)))
+            self.assertEqual(m["history_jobs_window_seconds"], 240)
+            store.close()
+
+    def test_a_busy_spell_of_one_source_leaves_the_other_its_time(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        for budget in (11, 12, 13):
+            with self.subTest(budget=budget), tempfile.TemporaryDirectory() as tmp:
+                store = Store(Path(tmp) / "observations.sqlite3")
+                begin = now - timedelta(days=4)
+                for kind in ("jobs", "deployments"):
+                    store.save_checkpoint("node-a", kind, begin, begin, iso_z(begin))
+                clock = [0.0]
+                def spell(n, kind, start, end):
+                    if clock[0] < 3.5:
+                        raise RuntimeError("request failed with status code 503: Node history is busy")
+                    return {"total": 0, "last": True, kind: []}
+                m, calls = self.history_run(store, now, spell, clock, budget, read_seconds=1)
+                self.assertEqual(m["history_deployments_error_class"], "history_busy")
+                self.assertGreaterEqual(len(calls), 2)
+                self.assertEqual((m["history_jobs_last_result"], m["history_jobs_error_class"]), ("progress", ""))
+                self.assertEqual(m["history_jobs_next_attempt_at"], iso_z(now + timedelta(seconds=300)))
+                store.close()
+
+    def test_refusals_do_not_count_towards_the_wait_after_another_failure(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        def times_out(n, kind, start, end):
+            raise RuntimeError("request failed with status code 503: Node history query timed out")
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "observations.sqlite3")
+            begin = now - timedelta(days=4)
+            store.save_checkpoint("node-a", "jobs", begin, begin, iso_z(begin))
+            store.save_checkpoint("node-a", "deployments", begin, now + timedelta(days=1), iso_z(now + timedelta(days=1)))
+            for minute in range(100, 0, -1):
+                store.record_source_outcome("node-a", "jobs", iso_z(now - timedelta(minutes=minute)), "history_busy", 503)
+            for count, low in ((1, 300), (2, 600), (3, 1200)):
+                m, _ = self.history_run(store, now, times_out)
+                due = datetime.fromisoformat(m["history_jobs_next_attempt_at"].replace("Z", "+00:00"))
+                self.assertEqual(m["history_jobs_failure_count"], count)
+                self.assertTrue(low <= (due - now).total_seconds() <= low + 30, due - now)
+                now = due
+            store.close()
+
+    def test_a_newest_hour_that_times_out_does_not_stop_the_older_windows(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        def short_ranges_only(n, kind, start, end):
+            if end - start > timedelta(minutes=15):
+                raise RuntimeError("request failed with status code 503: Node history query timed out")
+            return {"total": 0, "last": True, kind: []}
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "observations.sqlite3")
+            begin = now - timedelta(days=4)
+            store.save_checkpoint("node-a", "jobs", begin, begin, iso_z(begin))
+            store.save_checkpoint("node-a", "deployments", begin, now + timedelta(days=1), iso_z(now + timedelta(days=1)))
+            for _ in range(4):
+                m, calls = self.history_run(store, now, short_ranges_only)
+                now = datetime.fromisoformat(m["history_jobs_next_attempt_at"].replace("Z", "+00:00"))
+            self.assertEqual(calls[0][2] - calls[0][1], timedelta(hours=1))  # still tried first
+            self.assertGreaterEqual(m["history_jobs_covered_through"], iso_z(begin + timedelta(hours=3)))
+            # Progress, but the newest jobs are missing and the operator is told so.
+            self.assertEqual((m["history_jobs_last_result"], m["history_jobs_error_class"]), ("failed", "history_timeout"))
+            self.assertEqual((m["history_jobs_failure_count"], m["history_jobs_window_seconds"]), (1, 900))
+            store.close()
+
+    def test_a_batch_that_made_progress_is_not_slowed_down_by_its_last_failure(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        timeout = RuntimeError("request failed with status code 503: Node history query timed out")
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "observations.sqlite3")
+            begin = now - timedelta(days=4)
+            store.save_checkpoint("node-a", "jobs", begin, begin, iso_z(begin))
+            store.save_checkpoint("node-a", "deployments", begin, now + timedelta(hours=1), iso_z(now + timedelta(hours=1)))
+            for minute in range(100, 0, -1):
+                store.record_source_outcome("node-a", "jobs", iso_z(now - timedelta(minutes=minute)), "history_timeout", 503)
+            def third_fails(n, kind, start, end):
+                if n == 3:
+                    raise timeout
+                return {"total": 0, "last": True, kind: []}
+            m, _ = self.history_run(store, now, third_fails)
+            self.assertEqual((m["history_jobs_last_result"], m["history_jobs_error_class"]), ("failed", "history_timeout"))
+            self.assertEqual(m["history_jobs_failure_count"], 1)  # one window was read: the streak starts anew
+            self.assertEqual(m["history_jobs_window_seconds"], 3600)
+            self.assertEqual(m["history_jobs_next_attempt_at"], iso_z(now + timedelta(seconds=300)))
+            # Without any progress it still slows down and asks for less.
+            later = now + timedelta(minutes=5)
+            def fails(n, kind, start, end):
+                raise timeout
+            m, calls = self.history_run(store, later, fails)
+            # Two requests: the newest hour, and one window that could have been answered where that was not.
+            self.assertEqual((len(calls), m["history_jobs_failure_count"], m["history_jobs_window_seconds"]), (2, 2, 1800))
+            self.assertGreaterEqual(m["history_jobs_next_attempt_at"], iso_z(later + timedelta(seconds=600)))
+            store.close()
+
+    def test_new_jobs_are_recorded_while_an_older_gap_is_open_and_status_fails(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        new = {"id": "infr_rqst_test_new", "reward_usd": "0.007", "service_name": "Test workload",
+               "success_time": iso_z(now - timedelta(minutes=20))}
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "observations.sqlite3")
+            begin = now - timedelta(days=20)
+            store.save_checkpoint("node-a", "jobs", begin, begin, iso_z(begin))
+            def answer(n, kind, start, end):
+                rows = [new] if kind == "jobs" and start <= now - timedelta(minutes=20) <= end else []
+                return {"total": len(rows), "last": True, kind: rows}
+            m, calls = self.history_run(store, now, answer)
+            self.assertEqual(calls[0][1:3], (now - timedelta(hours=1), now))
+            self.assertEqual(store.summary("node-a", "jobs")["reward_usd"], "0.007")
+            # A new record is no proof that the gap before it is filled.
+            self.assertEqual(m["history_jobs_state"], "incomplete")
+            self.assertLess(m["history_jobs_covered_through"], iso_z(begin + timedelta(hours=9)))
+            # Read again with the next batch, it is still one job. A window reduced by timeouts does
+            # not reduce this read: after a failure the next one can be 30 minutes away.
+            later = now + timedelta(minutes=5)
+            store.save_history_policy("node-a", "jobs", 60, iso_z(later))
+            _, calls = self.history_run(store, later, answer)
+            self.assertEqual(calls[0][1:3], (later - timedelta(hours=1), later))
+            self.assertEqual(store.summary("node-a", "jobs")["count"], 1)
+            # A live status gives the newest jobs itself.
+            seen = []
+            def fetch(kind, start, end, page, size, request_timeout):
+                seen.append((kind, end - start))
+                return {"total": 0, "last": True, kind: []}
+            store.save_history_policy("node-a", "jobs", 60, iso_z(later))
+            probe.collect_history_diagnostics(store, "node-a", later + timedelta(minutes=5), iso_z(later + timedelta(minutes=5)),
+                                              {}, True, probe.time.monotonic() + 6, fetch, local_ready=True)
+            self.assertNotIn(("jobs", timedelta(hours=1)), seen)
+            self.assertIn("jobs", [kind for kind, _ in seen])
+            store.close()
+
+    def test_history_pacing_checks_the_deadline_before_waiting(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / 'observations.sqlite3')
+            store.save_checkpoint("node-a", "deployments", now - timedelta(days=1), now, iso_z(now))
+            clock = [0.]
+            starts = []
+            def fetch(kind, start, end, page, size, request_timeout):
+                starts.append(clock[0])
+                clock[0] += 0.05
+                return {"total": 0, "last": True, kind: []}
+            def wait(duration):
+                clock[0] += duration
+            with patch.object(probe.time, "monotonic", side_effect=lambda: clock[0]), patch.object(
+                    probe.time, "sleep", side_effect=wait):
+                m = probe.collect_history_diagnostics(store, "node-a", now, iso_z(now), {}, False,
+                                                      5.1, fetch, local_ready=True)
+            self.assertEqual(starts, [0, 0.5, 1.0])
+            self.assertEqual(m["history_jobs_window_seconds"], 3600)
+            self.assertLess(clock[0], 1.1)
+            self.assertEqual(m["history_jobs_last_result"], "progress")
+            store.close()
+
+    def test_history_sources_share_the_budget_without_starving_each_other(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp)/'observations.sqlite3')
+            clock = [0.0]
+            calls = []
+            def fetch(kind, start, end, page, size, request_timeout):
+                calls.append((kind, request_timeout))
+                self.assertLessEqual(request_timeout, 4.0)
+                clock[0] += request_timeout
+                if kind == 'deployments':
+                    raise TimeoutError('timed out')
+                return {'total': 0, 'last': True, kind: []}
+            with patch.object(probe.time, 'monotonic', side_effect=lambda: clock[0]):
+                m = probe.collect_history_diagnostics(store, 'node-a', now, iso_z(now), {}, False,
+                                                       probe.PROBE_BUDGET_SECONDS, fetch, local_ready=True)
+            self.assertEqual([kind for kind,_ in calls][:2], ['deployments','jobs'])
+            self.assertEqual(m['history_deployments_last_result'], 'failed')
+            self.assertEqual(m['history_jobs_last_result'], 'progress')
+            self.assertEqual(m['history_jobs_window_seconds'], 1800)
+            self.assertLessEqual(clock[0], probe.PROBE_BUDGET_SECONDS - 4)  # four seconds remain for other probe work
+            store.close()
+
+    def test_trial_distinguishes_callers_from_unsent_lock_waits(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(probe, "TRIAL_DIR", Path(tmp)), \
+             patch.object(probe, "_acquire_rpc_lock", return_value=None) as lock, \
+             patch.object(probe._NO_PROXY_OPENER, "open") as request:
+            (Path(tmp) / "start").write_text(str(int(time.time())))
+            request.return_value = _Answer({"error": "private request failed with status code 503"})
+            with self.assertRaises(RuntimeError):
+                probe.rpc_call("edgecloud.GetStatus")
+            request.return_value = _Answer({"result": {"private": "example"}})
+            with patch.object(sys, "argv", ["probe.py", "--health"]):
+                probe.rpc_call("edgecloud.GetStatus")
+            with patch.dict(os.environ, {"NFLEET_PROBE_MODE": "check"}):
+                probe.rpc_call("edgecloud.GetStatus")
+            probe.rpc_call("edgecloud.GetJobs")
+            lock.side_effect = TimeoutError("edgecloud RPC lock busy")
+            with self.assertRaises(TimeoutError):
+                probe.rpc_call("edgecloud.GetDeployments")
+            self.assertEqual(request.call_count, 4)
+            log = (Path(tmp) / "calls").read_text()
+            self.assertNotIn("private", log)
+            self.assertEqual([line.split()[1:3] for line in log.splitlines()], [
+                ["probe", "http_503"], ["health", "answer"], ["check", "answer"],
+                ["jobs", "answer"], ["deployments", "lock_busy"]])
+
+    def test_rpc_timeout_includes_time_waiting_for_its_lock(self) -> None:
+        opened = []
+        def open_response(req, timeout):
+            opened.append(timeout)
+            return _Answer({'result': {'ready': True}})
+        with patch.object(probe, '_acquire_rpc_lock', return_value=None), \
+             patch.object(probe.time, 'monotonic', side_effect=[0, 0.4]), \
+             patch.object(probe._NO_PROXY_OPENER, 'open', side_effect=open_response):
+            probe.rpc_call('edgecloud.GetStatus', timeout=0.5)
+        self.assertAlmostEqual(opened[0], 0.1)
+        with patch.object(probe, '_acquire_rpc_lock', return_value=None), \
+             patch.object(probe.time, 'monotonic', side_effect=[0, 1]), \
+             patch.object(probe._NO_PROXY_OPENER, 'open') as request:
+            with self.assertRaises(TimeoutError):
+                probe.rpc_call('edgecloud.GetStatus', timeout=0.5)
+            request.assert_not_called()
+
+    def test_history_failure_keeps_recent_records_without_advancing_coverage(self) -> None:
+        first = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        error = RuntimeError('request failed with status code 503: Node history query timed out '
+                             'https://example.invalid/jobs?walletAddress=private-wallet')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            initial = run_whole_probe(root, first)['metrics']
+            covered = initial['history_jobs_covered_through']
+            success = initial['history_jobs_last_success_at']
+            answers = captured_answers()
+            recent = copy.deepcopy(answers['edgecloud.GetStatus']['recent_jobs'][0])
+            recent['id'] = 'infr_rqst_new_recent'
+            recent['success_time'] = iso_z(first + timedelta(minutes=5))
+            answers['edgecloud.GetStatus']['recent_jobs'].append(recent)
+            with patch(f'{__name__}.captured_answers', lambda: copy.deepcopy(answers)):
+                failed = run_whole_probe(root, first + timedelta(minutes=6),
+                                        history_errors={'edgecloud.GetJobs': error})['metrics']
+            self.assertEqual(failed['jobs_total'], initial['jobs_total'] + 1)
+            self.assertEqual(failed['history_jobs_covered_through'], covered)
+            self.assertEqual(failed['history_jobs_last_success_at'], success)
+            self.assertEqual((failed['history_jobs_state'], failed['history_jobs_last_result'],
+                              failed['history_jobs_error_class'], failed['history_jobs_http_status']),
+                             ('incomplete', 'failed', 'history_timeout', 503))
+            self.assertEqual(failed['history_deployments_last_result'], 'success')
+            for private in ('example.invalid', 'private-wallet', 'walletAddress'):
+                self.assertNotIn(private, json.dumps(failed))
+            # A new probe/store instance retains the failure, but not-due/cache/check skips
+            # do not invent another attempt or clear it.
+            for offset, kwargs, reason in (
+                (7, {'status_error': TimeoutError('timed out'), 'rpc_service_ready': False}, 'source_unavailable'),
+                (8, {'mode': 'check'}, 'check_skipped'),
+                (12, {'probe_budget': 4.0}, 'budget_skipped'),
+                (13, {'history_errors': {'edgecloud.GetJobs': TimeoutError('edgecloud RPC lock busy')}}, 'lock_busy'),
+            ):
+                line = run_whole_probe(root, first + timedelta(minutes=offset), **kwargs)['metrics']
+                self.assertEqual(line['history_jobs_last_result'], reason)
+                self.assertEqual(line['history_jobs_failure_count'], 1)
+                self.assertEqual(line['history_jobs_last_success_at'], success)
+                self.assertEqual(line['history_jobs_covered_through'], covered)
+
+    def test_history_without_a_checkpoint_stays_unknown_on_skips(self) -> None:
+        first = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for minute, kwargs, reason in ((0, {'status_error': TimeoutError('timed out'), 'rpc_service_ready': False}, 'source_unavailable'),
+                                           (1, {'mode': 'check'}, 'check_skipped')):
+                m = run_whole_probe(root, first + timedelta(minutes=minute), **kwargs)['metrics']
+                for kind in ('jobs', 'deployments'):
+                    prefix = f'history_{kind}_'
+                    self.assertEqual(m[prefix+'state'], 'unknown')
+                    self.assertEqual(m[prefix+'last_result'], reason)
+                    self.assertIsNone(m[prefix+'last_attempt_at'])
+                    self.assertIsNone(m[prefix+'last_success_at'])
+                    self.assertIsNone(m[prefix+'covered_through'])
+                    self.assertEqual(m[prefix+'failure_count'], 0)
+
+    def test_history_empty_success_advances_only_its_own_interval(self) -> None:
+        first = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, first)
+            failed = run_whole_probe(root, first + timedelta(minutes=6),
+                history_errors={'edgecloud.GetJobs': ValueError('private response')})['metrics']
+            count = failed['jobs_total']
+            covered = failed['history_jobs_covered_through']
+            restored = run_whole_probe(root, first + timedelta(minutes=12),
+                history_answers={'edgecloud.GetJobs': {'total': 0, 'last': True, 'jobs': []}})['metrics']
+            self.assertNotEqual(restored['history_jobs_covered_through'], covered)
+            self.assertEqual(restored['history_jobs_covered_through'], iso_z(first + timedelta(minutes=12)))
+            self.assertEqual((restored['history_jobs_state'], restored['history_jobs_error_class'],
+                              restored['history_jobs_failure_count']), ('current', '', 0))
+            self.assertEqual(restored['jobs_total'], count)
+            self.assertEqual(restored['history_jobs_last_result'], 'success')
+
+    def test_incomplete_history_page_never_advances_a_checkpoint(self) -> None:
+        first = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            initial = run_whole_probe(root, first)['metrics']
+            for minute, bad in ((6, {}), (12, {'total': 2, 'last': True, 'jobs': []})):
+                line = run_whole_probe(root, first + timedelta(minutes=minute),
+                                       history_answers={'edgecloud.GetJobs': bad})['metrics']
+                self.assertEqual(line['history_jobs_covered_through'], initial['history_jobs_covered_through'])
+                self.assertEqual(line['history_jobs_last_result'], 'failed')
+                self.assertEqual(line['history_jobs_error_class'], 'invalid_payload')
+
+    def test_history_pagination_rejects_an_early_or_changed_final_page(self) -> None:
+        from observation_sync import collect_interval
+        first = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        job = captured_answers()['edgecloud.GetJobs']['jobs'][0]
+        for final in ({'total': 2, 'last': True, 'jobs': []},
+                      {'total': 1, 'last': True, 'jobs': [job]}):
+            calls = []
+            def page(kind, start, end, number, size):
+                calls.append((number, size))
+                return {'total': 2, 'last': False, 'jobs': [job]} if size == 1 else final
+            with self.subTest(final=final), self.assertRaises(ValueError):
+                collect_interval(page, 'jobs', first - timedelta(days=1), first, page_size=1)
+            self.assertEqual(calls, [(0, 1), (0, 2)])
+
+    def test_status_outcomes_survive_fallback_cache_and_probe_restart(self) -> None:
+        first = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        private_error = RuntimeError(
+            'edgecloud.GetStatus error: request failed with status code 503: '
+            '{"message":"Node history query timed out; try again shortly"} '
+            'https://example.invalid/jobs?walletAddress=private-wallet&machineID=private-machine'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            live = run_whole_probe(root, first)["metrics"]
+            self.assertEqual(live["status_last_attempt_at"], iso_z(first))
+            self.assertEqual(live["status_last_success_at"], iso_z(first))
+            self.assertEqual(live["status_observed_at"], iso_z(first))
+            self.assertEqual(live["status_age_seconds"], 0)
+            self.assertEqual(live["status_reporting_state"], "fresh")
+            self.assertEqual(live["probe_warning"], "")
+
+            cached = run_whole_probe(root, first + timedelta(seconds=20), status_error=private_error)["metrics"]
+            self.assertEqual(cached["probe_source"], "sqlite_fresh_cache")
+            self.assertEqual(cached["status_last_attempt_at"], iso_z(first))
+            self.assertEqual(cached["status_failure_count"], 0)
+            self.assertEqual(cached["status_age_seconds"], 20)
+            self.assertEqual(cached["status_reporting_state"], "cached")
+            self.assertEqual(cached["probe_warning"], "")
+
+            failed = run_whole_probe(root, first + timedelta(seconds=60), status_error=private_error)
+            self.assertEqual(failed["metrics"]["probe_source"], "sqlite_cache")
+            self.assertFalse(failed["metrics"]["rpc_ready"])
+            self.assertEqual(failed["metrics"]["price_hr"], 1300)  # the node's own label
+            m = failed["metrics"]
+            self.assertEqual(m["status_last_attempt_at"], iso_z(first + timedelta(seconds=60)))
+            self.assertEqual(m["status_last_success_at"], iso_z(first))
+            self.assertEqual(m["status_observed_at"], iso_z(first))
+            self.assertEqual(m["status_age_seconds"], 60)
+            self.assertEqual((m["status_error_class"], m["status_http_status"], m["status_failure_count"]),
+                             ("history_timeout", 503, 1))
+            self.assertEqual(m["status_reporting_state"], "delayed")
+            self.assertIn("history query timed out (HTTP 503)", m["status_reporting_detail"])
+            self.assertIn("60 s old", m["status_reporting_detail"])
+            self.assertIn(m["status_reporting_detail"], m["probe_warning"])
+
+            # A check run can fetch current diagnostics without changing the persisted attempt history.
+            run_whole_probe(root, first + timedelta(seconds=90), status_error=private_error, mode="check")
+            checked = run_whole_probe(root, first + timedelta(seconds=95), mode="check")["metrics"]
+            self.assertIn(f"Theta last answered {iso_z(first + timedelta(seconds=95))}", checked["status_reporting_detail"])
+            with Store(root / "observations.sqlite3").conn as conn:
+                stored = conn.execute("SELECT error_class, failure_count FROM source_outcomes WHERE source='status'").fetchone()
+                self.assertEqual(stored, ("history_timeout", 1))
+
+            again = run_whole_probe(root, first + timedelta(seconds=120), status_error=private_error)["metrics"]
+            self.assertEqual(again["status_failure_count"], 2)
+            self.assertEqual(again["status_last_success_at"], iso_z(first))
+            serialized = json.dumps(again)
+            for private in ("private-wallet", "private-machine", "example.invalid", "walletAddress"):
+                self.assertNotIn(private, serialized)
+
+            cleared = run_whole_probe(root, first + timedelta(seconds=240))["metrics"]
+            self.assertEqual(cleared["status_last_success_at"], iso_z(first + timedelta(seconds=240)))
+            self.assertEqual((cleared["status_error_class"], cleared["status_http_status"], cleared["status_failure_count"]),
+                             ("", None, 0))
+            self.assertEqual(cleared["status_reporting_state"], "fresh")
+            self.assertEqual(cleared["probe_warning"], "")
+
+    def test_recovery_fallback_does_not_invent_a_status_observation(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        health = {k: "complete" for k in ("connection_status", "gpu_detected", "gpu_verified", "network_test")}
+        with tempfile.TemporaryDirectory() as tmp:
+            line = run_whole_probe(Path(tmp), now, status_error=TimeoutError("timed out"), recovery_health=health)
+            m = line["metrics"]
+            self.assertEqual(m["probe_source"], "recovery_cache")
+            self.assertFalse(line["ready"])
+            self.assertFalse(m["rpc_ready"])
+            self.assertFalse(line["checks"]["connection_ok"])
+            self.assertTrue(m["node_ready"])
+            self.assertEqual(line["status"], "degraded")
+            self.assertIsNone(m["status_observed_at"])
+            self.assertIsNone(m["status_age_seconds"])
+            self.assertIsNone(m["status_last_success_at"])
+            self.assertEqual((m["status_error_class"], m["status_http_status"]), ("deadline", None))
+            self.assertEqual(m["status_reporting_state"], "delayed")
+            self.assertIn("original status time unknown", m["status_reporting_detail"])
+            self.assertIn("No answer from Theta on record", m["status_reporting_detail"])
+
+    def test_a_copied_recovery_answer_does_not_look_newer_than_theta_s_last_one(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        health = {k: "complete" for k in probe.STATUS_CHECKS}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now)
+            # The outcome of that answer is not on record on a node that answered before 0.6.6.
+            store = Store(root / "observations.sqlite3")
+            store.conn.execute("DELETE FROM source_outcomes")
+            store.conn.commit()
+            store.close()
+            lines = [run_whole_probe(root, now + timedelta(days=3, minutes=n), status_error=self.HISTORY_503, recovery_health=h)
+                     for n, h in enumerate((health, None))]
+            for line in lines:
+                m = line["metrics"]
+                self.assertTrue(line["ready"])
+                self.assertEqual((m["status_reporting_state"], m["probe_source"]), ("unavailable", "unavailable"))
+                self.assertEqual(m["status_last_success_at"], iso_z(now))
+                self.assertIn(f"Theta last answered {iso_z(now)}", m["status_reporting_detail"])
+
+    def test_the_price_is_the_node_s_own_while_the_status_fails(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        for price in (None, 0.13):
+            with self.subTest(price=price), tempfile.TemporaryDirectory() as tmp:
+                sent: list[dict] = []
+                live = run_whole_probe(Path(tmp), now)["metrics"]
+                self.assertEqual((live["price_hr"], live["price_warning"]), (1700, ""))  # Theta's answer, not the label
+                line = run_whole_probe(Path(tmp), now + timedelta(minutes=1), status_error=self.HISTORY_503,
+                                       price=price, set_price=sent.append)
+                m = line["metrics"]
+                self.assertEqual((line["ready"], m["price_hr"], m["price_warning"], sent), (True, 1300, "", []))
+                self.assertTrue(m["controller_spec_drift"].startswith("price ($0.17 vs $0.13)"))
+
+    def test_the_configured_price_is_set_while_only_the_status_fails(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        def run(error=self.HISTORY_503, seen=True, minutes=1, refuse=None, before=(), **kwargs):
+            sent: list[dict] = []
+            def set_price(params):
+                sent.append(params)
+                if refuse:
+                    raise refuse
+            with tempfile.TemporaryDirectory() as tmp:
+                if seen:
+                    run_whole_probe(Path(tmp), now)
+                for minute in before:
+                    run_whole_probe(Path(tmp), now + timedelta(minutes=minute), status_error=self.HISTORY_503)
+                line = run_whole_probe(Path(tmp), now + timedelta(minutes=minutes), status_error=error, price=0.08,
+                                       set_price=set_price, **kwargs)
+            return line["metrics"], sent
+        m, sent = run()
+        self.assertEqual((sent, m["price_hr"], m["price_warning"]), ([{"price_hr": "800"}], 800, ""))
+        # Not set: the node keeps its price and the operator is told.
+        for name, kwargs in (("a check", {"mode": "check"}), ("another failure", {"error": ConnectionRefusedError()}),
+                             ("a hung call", {"error": TimeoutError("timed out")}),
+                             ("never accepted", {"seen": False}), ("client stopped", {"rpc_service_ready": False}),
+                             ("node not ready", {"node": {"node_ready": False}}),
+                             ("status call put off", {"before": (1, 2, 3), "minutes": 4})):
+            with self.subTest(name):
+                m, sent = run(**kwargs)
+                self.assertEqual((sent, m["price_hr"]), ([], 1300))
+                self.assertEqual(m["price_warning"], "The node's label shows $0.13 an hour and not the configured $0.08")
+                self.assertIn(m["price_warning"], m["probe_warning"])
+        m, sent = run(refuse=RuntimeError("refused"))
+        self.assertEqual((len(sent), m["price_hr"]), (1, 1300))
+        self.assertIn("not the configured $0.08: SetPrice(800) failed: refused", m["price_warning"])
+
+    def test_the_monitor_does_not_alert_for_want_of_theta_s_status_alone(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        monitor = {"dns": {"ok": True, "elapsed_ms": 89}, "https": {"ok": True, "total_seconds": 0.18}, "health": {},
+                   "node": {"ready": True, "schedulable": True, "gpu_allocatable": "1"}, "workloads": [], "gpu": {},
+                   "alerts": ["prolonged_unhealthy"]}
+        def alerts(error=self.HISTORY_503, **change):
+            with tempfile.TemporaryDirectory() as tmp:
+                run_whole_probe(Path(tmp), now)
+                return run_whole_probe(Path(tmp), now + timedelta(minutes=1), status_error=error,
+                                       node={"monitor": dict(monitor, **change)})["metrics"]["monitor_alerts"]
+        self.assertEqual(alerts(), "none")
+        self.assertEqual(alerts(alerts=["prolonged_unhealthy", "recovery_status_stale"]), "recovery_status_stale")
+        for change in ({"dns": {"ok": False}}, {"gpu": None}, {"workloads": None}, {"health": {"network_test": "failed"}},
+                       {"node": {"ready": True, "schedulable": False, "gpu_allocatable": "1"}},
+                       {"node": {"ready": True, "schedulable": True, "gpu_allocatable": "0"}}):
+            self.assertEqual(alerts(**change), "prolonged_unhealthy", change)
+        self.assertEqual(alerts(error=ConnectionRefusedError()), "prolonged_unhealthy")
+
+    def test_a_history_read_that_finds_the_line_taken_is_due_again_at_the_next_run(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        def taken(n, kind, start, end):
+            raise TimeoutError("edgecloud RPC lock busy")
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp) / "observations.sqlite3")
+            begin = now - timedelta(days=4)
+            store.save_checkpoint("node-a", "jobs", begin, begin, iso_z(begin))
+            store.save_checkpoint("node-a", "deployments", begin, now + timedelta(days=1), iso_z(now + timedelta(days=1)))
+            m, _ = self.history_run(store, now, taken)
+            self.assertEqual((m["history_jobs_last_result"], m["history_jobs_failure_count"]), ("lock_busy", 0))
+            self.assertEqual(m["history_jobs_next_attempt_at"], iso_z(now + timedelta(seconds=50)))
+            self.assertEqual(m["history_jobs_window_seconds"], 3600)
+            # The usual five minutes hold as soon as one read was sent: the newest hour, or windows too.
+            for minute, answered in ((1, 1), (6, 3)):
+                at = now + timedelta(minutes=minute)
+                m, _ = self.history_run(store, at, lambda n, kind, start, end: taken(n, kind, start, end)
+                                        if n > answered else {"total": 0, "last": True, kind: []})
+                self.assertEqual(m["history_jobs_next_attempt_at"], iso_z(at + timedelta(minutes=5)))
+            store.close()
+
+    def test_reporting_failure_survives_check_success_cache_and_lock_wait(self) -> None:
+        first = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, first)
+            failed = run_whole_probe(root, first + timedelta(seconds=60), status_error=TimeoutError('timed out'))
+            self.assertEqual(failed["metrics"]["status_reporting_state"], "delayed")
+            for seconds,kwargs in ((120,{"mode":"check"}),
+                                   (130,{"status_error":TimeoutError('edgecloud RPC lock busy')}),
+                                   (180,{"status_error":TimeoutError('edgecloud RPC lock busy')})):
+                line = run_whole_probe(root, first + timedelta(seconds=seconds), **kwargs)
+                self.assertEqual(line["metrics"]["status_reporting_state"], "delayed")
+                self.assertFalse(line["ready"])
+                self.assertEqual(line["metrics"]["status_failure_count"], 1)
+                self.assertIn("status fetch failed", line["metrics"]["probe_warning"])
+            # Missing status and a long collection gap cannot clear the recorded failure.
+            missing = run_whole_probe(root, first + timedelta(hours=1), status_error=TimeoutError('timed out'))
+            self.assertEqual(missing["metrics"]["status_reporting_state"], "unavailable")
+            self.assertIn("No usable status", missing["metrics"]["status_reporting_detail"])
+            self.assertEqual(missing["metrics"]["status_failure_count"], 2)
+
+    def test_only_verified_recent_status_can_be_reused_for_readiness(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now)
+            recent = run_whole_probe(root, now + timedelta(seconds=44), status_error=TimeoutError())
+            self.assertTrue(recent["ready"])
+            self.assertEqual(recent["metrics"]["status_age_seconds"], 44)
+            expired = run_whole_probe(root, now + timedelta(seconds=45), status_error=TimeoutError())
+            self.assertFalse(expired["ready"])
+            data = captured_answers()["edgecloud.GetStatus"]
+            identity = data["wallet_address"] + ":" + data["machine_id"]
+            store = Store(root / "observations.sqlite3")
+            store.save_status(identity, iso_z(now + timedelta(seconds=50)), data)
+            store.conn.commit()
+            store.close()
+            # Another writer's snapshot cannot clear the failed probe, even when recent.
+            lost = run_whole_probe(root, now + timedelta(seconds=55), status_error=TimeoutError())
+            self.assertFalse(lost["ready"])
+            self.assertEqual(lost["metrics"]["status_failure_count"], 2)
+            recovered = run_whole_probe(root, now + timedelta(seconds=60))
+            self.assertTrue(recovered["ready"])
+            self.assertEqual(recovered["metrics"]["probe_source"], "live_rpc")
+            self.assertEqual(recovered["metrics"]["status_failure_count"], 0)
+            other = run_whole_probe(root, now + timedelta(seconds=65), wallet="different", status_error=TimeoutError())
+            self.assertFalse(other["ready"])
+            self.assertEqual(other["identity"], "different")
+            self.assertIsNone(other["metrics"]["status_reported"])
+            self.assertIsNone(other["metrics"]["pending_usd"])
+            mismatch = run_whole_probe(root, now + timedelta(seconds=70), wallet="different")
+            self.assertEqual(mismatch["metrics"]["status_error_class"], "invalid_payload")
+            self.assertEqual(mismatch["metrics"]["history_jobs_last_result"], "source_unavailable")
+
+    STATUS_ONLY = ("rpc_ready", "connection_ok", "gpu_detected", "gpu_verified", "network_test")
+    HISTORY_503 = RuntimeError("edgecloud.GetStatus error: request failed with status code 503: Node history query timed out")
+
+    def test_theta_history_503_alone_warns_and_keeps_a_working_node_ready(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now)
+            for minute in (1, 2, 3, 4):  # from the fourth on the call itself is put off
+                line = run_whole_probe(root, now + timedelta(minutes=minute), status_error=self.HISTORY_503)
+                m = line["metrics"]
+                self.assertEqual((line["ready"], line["status"]), (True, "ok"))
+                # Not known now, so not sent: neither as passed nor as failed.
+                self.assertFalse(set(self.STATUS_ONLY) & set(line["checks"]))
+                self.assertTrue(all(line["checks"].values()))
+                self.assertFalse(m["rpc_ready"])
+                self.assertEqual(m["price_hr"], 1300)
+                self.assertIn("history query timed out (HTTP 503)", m["probe_warning"])
+                self.assertIn(f"Theta last answered {iso_z(now)}", m["probe_warning"])
+            # A day later the last confirmation is old and this run's own checks still decide.
+            later = now + timedelta(days=1)
+            self.assertTrue(run_whole_probe(root, later, status_error=self.HISTORY_503)["ready"])
+            cleared = run_whole_probe(root, later + timedelta(minutes=6))
+            self.assertEqual((cleared["ready"], cleared["metrics"]["probe_warning"]), (True, ""))
+            self.assertTrue(set(self.STATUS_ONLY) <= set(cleared["checks"]))
+
+    def test_a_real_fault_during_theta_history_503_degrades_and_is_named_first(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now)
+            self.assertTrue(run_whole_probe(root, now + timedelta(minutes=1), status_error=self.HISTORY_503)["ready"])
+            with patch.object(probe, "evaluate_nvidia_mounts", lambda text=None: ({"gpu_mounts_stale": True}, ["GPU mounts are stale"])):
+                line = run_whole_probe(root, now + timedelta(minutes=2), status_error=self.HISTORY_503)
+            self.assertEqual((line["ready"], line["status"]), (False, "degraded"))
+            self.assertTrue(line["metrics"]["probe_warning"].startswith("GPU mounts are stale"))
+            self.assertIn("status fetch failed", line["metrics"]["probe_warning"])
+            for minute in range(3, 6):
+                line = run_whole_probe(root, now + timedelta(minutes=minute), status_error=self.HISTORY_503,
+                                       api={"result": "connect_timeout", "latency_ms": None})
+            self.assertEqual((line["ready"], line["status"], line["metrics"]["provider_state"]), (False, "degraded", "impaired"))
+            self.assertTrue(line["metrics"]["probe_warning"].startswith("This node cannot reach its cluster's internal API"))
+
+    def test_a_node_that_fails_its_own_checks_is_named_and_never_called_ready(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        for name, kwargs, first in (
+            ("no GPU", {"node": {"gpu_allocatable": 0}}, "Kubernetes has no GPU to give out"),
+            ("node not ready", {"node": {"node_ready": False, "gpu_allocatable": 0}}, "Kubernetes does not have this node ready"),
+            ("client stopped", {"rpc_service_ready": False}, "the EdgeCloud client service is not running"),
+            ("cordoned", {"node": {"schedulable": False}}, ""),
+            ("just started", {"uptime": 200}, ""),
+        ):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                run_whole_probe(Path(tmp), now)
+                line = run_whole_probe(Path(tmp), now + timedelta(minutes=1), status_error=self.HISTORY_503, **kwargs)
+                self.assertFalse(line["ready"])
+                self.assertTrue(line["metrics"]["probe_warning"].startswith(first), line["metrics"]["probe_warning"])
+                self.assertIn("status fetch failed", line["metrics"]["probe_warning"])
+                self.assertNotIn("counts as ready", json.dumps(line))
+
+    def test_one_unanswered_status_call_after_a_history_503_is_not_a_fault_but_two_are(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        hangs = TimeoutError("timed out")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now)
+            run_whole_probe(root, now + timedelta(minutes=1), status_error=self.HISTORY_503)
+            line = run_whole_probe(root, now + timedelta(minutes=2), status_error=hangs)
+            self.assertEqual((line["ready"], line["status"]), (True, "ok"))
+            self.assertEqual(line["metrics"]["status_error_class"], "deadline")  # reported as it was
+            self.assertIn("deadline exceeded", line["metrics"]["probe_warning"])
+            line = run_whole_probe(root, now + timedelta(minutes=3), status_error=hangs)
+            self.assertEqual((line["ready"], line["status"]), (False, "degraded"))
+            # A 503 is an answer again, so the next unanswered call is a first one.
+            self.assertTrue(run_whole_probe(root, now + timedelta(minutes=4), status_error=self.HISTORY_503)["ready"])
+            self.assertTrue(run_whole_probe(root, now + timedelta(minutes=5), status_error=hangs)["ready"])
+
+    def test_an_unanswered_status_call_needs_a_recent_history_503_and_a_working_node(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        hangs = TimeoutError("timed out")
+        def after(first_error, minutes=1, **kwargs):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                run_whole_probe(root, now)
+                if first_error:
+                    run_whole_probe(root, now + timedelta(minutes=1), status_error=first_error)
+                return run_whole_probe(root, now + timedelta(minutes=1 + minutes), status_error=hangs, **kwargs)["ready"]
+        self.assertTrue(after(self.HISTORY_503))
+        self.assertFalse(after(None))  # after a good answer it is news
+        self.assertFalse(after(ConnectionRefusedError()))
+        self.assertFalse(after(self.HISTORY_503, minutes=16))
+        for fault in ({"rpc_service_ready": False}, {"node": {"gpu_allocatable": 0}}, {"node": {"schedulable": False}}):
+            self.assertFalse(after(self.HISTORY_503, **fault), fault)
+
+    def test_a_check_run_judges_its_own_answer_before_a_stored_503(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        rejected = captured_answers()
+        rejected["edgecloud.GetStatus"]["gpu_verified"] = "failed"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now)
+            run_whole_probe(root, now + timedelta(minutes=1), status_error=self.HISTORY_503)
+            later = now + timedelta(minutes=2)
+            self.assertTrue(run_whole_probe(root, later, mode="check", status_error=self.HISTORY_503)["ready"])
+            self.assertTrue(run_whole_probe(root, later, mode="check", status_error=TimeoutError("timed out"))["ready"])
+            self.assertFalse(run_whole_probe(root, later, mode="check", status_error=ConnectionRefusedError())["ready"])
+            with patch(f"{__name__}.captured_answers", lambda: copy.deepcopy(rejected)):
+                self.assertFalse(run_whole_probe(root, later, mode="check")["ready"])
+
+    def test_only_a_confirmed_node_with_its_own_proof_is_ready_without_a_status(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        outcome = {"attempted_at": iso_z(now), "last_success_at": None, "error_class": "history_busy", "http_status": 503, "failure_count": 9}
+        metrics = {"node_ready": True, "provider_state": "healthy", "internal_api_last_ok_at": iso_z(now)}
+        confirmed = iso_z(now - timedelta(days=3))
+        self.assertTrue(probe.status_only_fault(outcome, confirmed, metrics, now))
+        # One missed check is no fault, as with a live status (provider_health.py).
+        self.assertTrue(probe.status_only_fault(outcome, confirmed, dict(
+            metrics, provider_state="checking", internal_api_last_ok_at=iso_z(now - timedelta(minutes=2))), now))
+        old = iso_z(now - timedelta(minutes=16))
+        for name, bad_outcome, bad_metrics, bad_confirmed in (
+            ("another 5xx", {"error_class": "http_5xx", "http_status": 502}, {}, confirmed),
+            ("the client does not answer", {"error_class": "deadline", "http_status": None}, {}, confirmed),
+            ("an old attempt", {"attempted_at": old}, {}, confirmed),
+            ("never confirmed", {}, {}, None),
+            ("node not ready", {}, {"node_ready": False}, confirmed),
+            ("cluster cannot use it", {}, {"provider_state": "impaired"}, confirmed),
+            ("internal API not reached lately", {}, {"internal_api_last_ok_at": old}, confirmed),
+            ("internal API never reached", {}, {"internal_api_last_ok_at": None}, confirmed),
+        ):
+            with self.subTest(name):
+                self.assertFalse(probe.status_only_fault(dict(outcome, **bad_outcome), bad_confirmed, dict(metrics, **bad_metrics), now))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            never = run_whole_probe(Path(tmp) / "new", now, status_error=self.HISTORY_503)
+            self.assertEqual((never["ready"], never["checks"]["gpu_verified"]), (False, False))
+            # The last status counts, not an earlier better one.
+            answers = captured_answers()
+            answers["edgecloud.GetStatus"]["gpu_verified"] = "pending"
+            root = Path(tmp) / "node"
+            run_whole_probe(root, now)
+            with patch(f"{__name__}.captured_answers", lambda: copy.deepcopy(answers)):
+                run_whole_probe(root, now + timedelta(minutes=1))
+            self.assertFalse(run_whole_probe(root, now + timedelta(minutes=2), status_error=self.HISTORY_503)["ready"])
+
+    def test_partial_status_cannot_borrow_recovery_checks_or_clear_a_failure(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        data = captured_answers()["edgecloud.GetStatus"]
+        health = {k: data[k] for k in ("connection_status", "gpu_detected", "gpu_verified", "network_test")}
+        del data["network_test"]
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now, status_error=TimeoutError())
+            line = run_whole_probe(root, now + timedelta(minutes=1), recovery_health=health,
+                                   history_answers={"edgecloud.GetStatus": data})
+            self.assertFalse(line["ready"])
+            self.assertFalse(line["checks"]["network_test"])
+            self.assertEqual(line["metrics"]["status_error_class"], "invalid_payload")
+            self.assertEqual(line["metrics"]["status_failure_count"], 2)
+            self.assertIsNone(line["metrics"]["status_last_success_at"])
+
+    def test_expired_recovery_file_cannot_supply_node_readiness(self):
+        now = datetime(2026, 10, 17, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "status.json"
+            with patch.multiple(probe, RECOVERY_STATUS_FILE=path, MONITOR_STATUS_FILE=Path(tmp)/"absent",
+                                KUBECONFIG_FILE=Path(tmp)/"absent", count_customer_containers=lambda: 1,
+                                read_fresh_monitor_status=lambda _: None, read_control_plane_host=lambda _: ""):
+                for offset in (-181, 10):
+                    path.write_text(json.dumps(dict(observed_unix=int(now.timestamp())+offset, node_ready=True,
+                                                    schedulable=True, gpu_allocatable=1, reason="healthy")))
+                    info = probe.read_recovery_and_k8s_state("example", now)
+                    self.assertFalse(info["node_ready"])
+                    self.assertFalse(info["schedulable"])
+                    self.assertEqual(info["active_jobs"], 1)
+
+    def test_reporting_warning_preserves_provider_fault_reason(self) -> None:
+        first = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        health = {k:'complete' for k in ('connection_status','gpu_detected','gpu_verified','network_test')}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for minute in range(3):
+                run_whole_probe(root, first + timedelta(minutes=minute))
+            for minute in range(3,6):
+                line = run_whole_probe(root, first + timedelta(minutes=minute),
+                    worker=worker_pod(ready=False,restarts=7), api={"result":"connect_timeout","latency_ms":None},
+                    status_error=TimeoutError('timed out'),recovery_health=health)
+            m=line['metrics']
+            self.assertEqual((line['status'],line['ready'],m['provider_state']),('degraded',False,'impaired'))
+            self.assertEqual(m['status_reporting_state'],'delayed')
+            self.assertTrue(m['probe_warning'].startswith('GPU discovery unavailable'))
+            self.assertIn(m['status_reporting_detail'],m['probe_warning'])
+
+    def test_reporting_is_placed_on_overview_and_type_table(self) -> None:
+        view=manifest_doc()['telemetry']['view']
+        self.assertIn('status_reporting_state',view['headline'])
+        self.assertIn('status_reporting_state',view['columns'])
+        reporting=next(s for s in view['sections'] if s['id']=='reporting')
+        self.assertEqual(reporting['figures'],['status_reporting_state','status_reporting_detail','probe_source',
+                                              'status_last_success_at','status_observed_at','status_age_seconds'])
+
+    def test_rpc_lock_wait_does_not_count_as_an_attempt(self) -> None:
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            m = run_whole_probe(Path(tmp), now, status_error=TimeoutError("edgecloud RPC lock busy"))["metrics"]
+            self.assertIsNone(m["status_last_attempt_at"])
+            self.assertEqual(m["status_failure_count"], 0)
+            self.assertEqual(m["status_error_class"], "")
+
+    def test_status_error_classes_preserve_safe_facts_only(self) -> None:
+        import ssl
+        import socket
+        for exc, expected in (
+            (RuntimeError('request failed with status code 503: Node history is busy; try again shortly'), ("history_busy", 503)),
+            (RuntimeError('request failed with status code 502: private body'), ("http_5xx", 502)),
+            (TimeoutError('timed out'), ("deadline", None)),
+            (socket.gaierror('private hostname'), ("dns_failure", None)),
+            (ssl.SSLError('private certificate'), ("tls_failure", None)),
+            (ConnectionResetError('private address'), ("connection_reset", None)),
+            (ValueError('private response body'), ("invalid_payload", None)),
+            (RuntimeError('private response body'), ("rpc_error", None)),
+        ):
+            with self.subTest(expected=expected):
+                self.assertEqual(probe.status_error_details(exc), expected)
+
+    def test_status_outcome_storage_keeps_identities_and_replayed_attempts_separate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "observations.sqlite3"
+            store = Store(path)
+            store.record_source_outcome("node-a", "status", "2026-10-17T06:00:00Z")
+            store.record_source_outcome("node-a", "status", "2026-10-17T06:01:00Z", "history_timeout", 503)
+            store.close()
+            store = Store(path)
+            try:
+                before = store.source_outcome("node-a", "status")
+                self.assertEqual(before["last_success_at"], "2026-10-17T06:00:00Z")
+                self.assertEqual(before["failure_count"], 1)
+                self.assertEqual(store.source_outcome("node-b", "status")["failure_count"], 0)
+                for at in ("2026-10-17T06:01:00Z", "2026-10-17T05:59:00Z"):
+                    self.assertEqual(store.record_source_outcome("node-a", "status", at), before)
+                store.record_source_outcome("node-b", "status", "2026-10-17T06:02:00Z")
+                self.assertEqual(store.source_outcome("node-a", "status"), before)
+            finally:
+                store.close()
+
     def test_start_configure_environment_and_onboard_check(self) -> None:
         env: dict[str, str] = {}
         cfg = {
@@ -428,6 +1463,15 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
                 self.assertEqual(info_fb["active_jobs"], 1)
                 self.assertEqual(info_fb["recovery_health"]["connection_status"], "complete")
                 self.assertEqual(info_fb["recovery_health"]["gpu_verified"], "complete")
+                # Whichever node observation is newer wins, independent of RPC context.
+                monitor = json.loads(mon_file.read_text())
+                monitor["node"]["ready"] = False
+                with patch.object(probe, "KUBECONFIG_FILE", Path(tmp)/"absent"):
+                    mon_file.write_text(json.dumps(monitor))
+                    self.assertFalse(probe.read_recovery_and_k8s_state("example", now)["node_ready"])
+                    monitor["observed_unix"] -= 10
+                    mon_file.write_text(json.dumps(monitor))
+                    self.assertTrue(probe.read_recovery_and_k8s_state("example", now)["node_ready"])
 
     def test_observation_store_and_event_claiming(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -601,7 +1645,7 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
             self.assertEqual(
                 columns(live),
                 {"identity", "kind", "record_id", "first_seen_at", "last_seen_at", "event_time", "start_time",
-                 "end_time", "reward_usd", "service_name", "state", "payload_sha256", "payload_json"},
+                 "end_time", "reward_usd", "service_name", "state", "payload_sha256", "payload_json", "reward_changed_at"},
             )
             self.assertNotIn("record_revisions", tables(live))
             store = Store(live)
@@ -866,6 +1910,9 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
         self.assertTrue(m["work_starved"])
         self.assertGreater(m["hours_since_paid_job"], 48)
         self.assertIn("no paid job or deployment completed for", w[0])
+        m, w = probe.evaluate_work_starvation(1, "2026-10-28T12:00:00Z", now, coverage_current=False)
+        self.assertIsNone(m["work_starved"])
+        self.assertFalse(w)
         m, w = probe.evaluate_work_starvation(0, "2026-10-28T12:00:00Z", now)
         self.assertFalse(m["work_starved"])
         m, w = probe.evaluate_work_starvation(1, "2026-11-04T10:00:00Z", now)
@@ -1327,7 +2374,9 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
         self.assertEqual(
             set(declared) - working,
             {"cordoned_since", "cordoned_hours", "last_eviction_at", "pending_as_of", "wallet_as_of",
-             "provider_impaired_since"},
+             "provider_impaired_since", "status_http_status", "history_jobs_http_status", "history_deployments_http_status",
+             "history_jobs_refresh_from_at", "history_jobs_refresh_until_at",
+             "history_deployments_refresh_from_at", "history_deployments_refresh_until_at"},
         )
         # Those six, and every other key that can clear, are still sent: null, empty or false.
         self.assertLessEqual(set(declared), set(lines["working"]["metrics"]))
@@ -1362,6 +2411,10 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
         self.assertEqual(len({e["id"] for e in events}), len(events))
         from decimal import Decimal
         self.assertEqual(sum(Decimal(str(e["fields"]["reward_usd"])) for e in events), Decimal(str(working["recorded_total_usd"])))
+        self.assertEqual(
+            Decimal(str(working["recorded_jobs_usd"])) + Decimal(str(working["recorded_deployments_usd"])),
+            Decimal(str(working["recorded_total_usd"])),
+        )
         by_id = {e["id"]: e for e in events}
         listed = captured["edgecloud.GetJobs"]["jobs"][0]
         self.assertEqual(by_id[listed["id"]]["fields"]["reward_usd"], listed["reward_usd"])  # Theta's text, "0.007"
@@ -1385,7 +2438,10 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
 
         # A container that has just started: the slots are false, nothing is 0 that is not known.
         self.assertEqual((starting["gpu_contention"], starting["work_starved"], starting["active_jobs"]), (False, False, 0))
-        for unknown in ("price_hr", "pending_usd", "wallet_tfuelwei", "jobs_total", "recorded_total_usd"):
+        self.assertIsNone(starting["price_hr"])
+        self.assertIsNone(starting["wallet_tfuelwei"])
+        self.assertIsNone(starting["pending_usd"])
+        for unknown in ("jobs_total", "recorded_total_usd", "recorded_jobs_usd", "recorded_deployments_usd"):
             self.assertNotIn(unknown, starting)
         self.assertEqual(lines["starting"]["identity"], "")
 
@@ -1613,11 +2669,11 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
             ), patch.dict(os.environ, {"NFLEET_PROBE_MODE": "check"}):
                 return probe.collect_probe()["metrics"]
 
-        # Nothing to warn about: both keys are sent, empty. No price is known, so neither price key is sent.
+        # Nothing to warn about: both keys are sent, empty. An unknown price clears the previous reading.
         quiet = run(QuietStore, (None, False, ""))
         self.assertEqual(quiet["price_warning"], "")
         self.assertEqual(quiet["store_warning"], "")
-        self.assertNotIn("price_hr", quiet)
+        self.assertIsNone(quiet["price_hr"])
         self.assertNotIn("gpu_price_usd_hr", quiet)
         # The keys that can clear are in every sample too: the two slots false, the rest empty or null.
         for key, empty in (("gpu_contention", False), ("work_starved", False), ("ondemand_pod_last_error", ""),
@@ -1711,7 +2767,7 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
 
         doc = yaml.safe_load((TYPE_DIR / "manifest.yaml").read_text(encoding="utf-8"))
         self.assertEqual(doc["schema_version"], 2)
-        self.assertEqual(doc["version"], "0.6.0")
+        self.assertEqual(doc["version"], "0.6.16")
         self.assertEqual(doc["requires_nfleet"], "0.2.0")
         self.assertEqual(doc["tools"]["convert"]["contract"], "archive-converter-v1")
         self.assertNotIn("profiles_dir", doc["tools"]["convert"])
@@ -1834,6 +2890,88 @@ class EdgeCloudRuntimeTests(unittest.TestCase):
             self.assertEqual(mkt["controller_spec_drift"], "price ($0.15 vs $0.13), storage (70.1 vs 246.0 GiB)")
             self.assertEqual((probe.price_text(850), probe.price_text(1755), probe.price_text(20000)), ("0.085", "0.1755", "2.00"))
             self.assertFalse([k for k in mkt if k.startswith("market_")])
+
+    def test_market_refresh_does_not_renew_another_sources_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "market.json"
+            def market(at, spec, pool):
+                def fetch(url):
+                    answer = spec if "node-spec" in url else pool
+                    if answer is None:
+                        raise TimeoutError()
+                    return {"body": answer}
+                return probe.fetch_theta_market_info("node-a", price_hr=1000, cache_path=cache,
+                                                     fetch_json=fetch, now_ts=at)[0]
+            spec = [{"PriceHr": "1000"}]
+            listed = [{"node": "node-a"}]
+            self.assertEqual(market(1000, spec, listed)["candidate_pool_state"], "listed")
+            self.assertEqual(market(1200, None, None)["candidate_pool_state"], "listed")
+            expired = market(1300, spec, None)
+            self.assertEqual(expired["candidate_pool_state"], "unknown")
+            self.assertIsNone(expired["candidate_listed"])
+            self.assertEqual(expired["controller_price_hr"], 1000)
+            self.assertEqual(market(1310, None, [{}])["candidate_pool_state"], "unknown")
+            restored = market(1960, None, [])
+            self.assertEqual(restored["candidate_pool_state"], "unlisted")
+            self.assertIsNone(restored["controller_price_hr"])
+            self.assertIsNone(restored["controller_spec_drift"])
+
+    def test_ledger_pending_rejects_future_and_mismatched_answers(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now)
+            earlier = run_whole_probe(root, now - timedelta(minutes=10), theta_answers=False)["metrics"]
+            self.assertIsNone(earlier["pending_usd"])
+            self.assertIsNone(earlier["pending_as_of"])
+            answer = captured_answers()["pending_reward_usd.body"]
+            identity = answer["wallet_address"] + ":" + answer["machine_id"]
+            answer["machine_id"] = "different"
+            store = Store(root / "observations.sqlite3")
+            try:
+                store.save_pending(identity, iso_z(now + timedelta(minutes=1)),
+                                   {"status": "success", "body": answer})
+                store.conn.commit()
+            finally:
+                store.close()
+            # A budget skip forces the ledger path without reading the file.
+            skipped = run_whole_probe(root, now + timedelta(minutes=2), probe_budget=1)["metrics"]
+            self.assertIsNone(skipped["pending_reported"])
+            self.assertIsNone(skipped["pending_usd"])
+
+    def test_wallet_balance_cannot_renew_stake(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "chain.json"
+            cache.write_text(json.dumps(dict(address="example", eenp_staked=True, stake_at=1000)))
+            def answer(req, timeout):
+                if req.full_url == probe.THETA_PARTNER_RPC:
+                    return _Answer({"result": {"coins": {"tfuelwei": "5", "thetawei": "1"}}})
+                raise TimeoutError()
+            with patch.object(probe, "CHAIN_CACHE_PATH", cache), patch.object(probe.time, "time", lambda: 5000), \
+                    patch.object(probe.urllib.request, "urlopen", answer):
+                for _ in range(2):
+                    metrics, _ = probe.fetch_wallet_chain_info("example")
+                    self.assertEqual(metrics["wallet_tfuelwei"], 5)
+                    self.assertNotIn("eenp_staked", metrics)
+
+    def test_stale_ancillary_values_are_not_published_as_current(self):
+        now = datetime(2026, 10, 17, 6, 0, 46, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_whole_probe(root, now)
+            reused = run_whole_probe(root, now + timedelta(seconds=20))["metrics"]
+            self.assertEqual(reused["pending_as_of"], iso_z(now))
+            self.assertEqual(reused["wallet_as_of"], iso_z(now))
+            # Budget skips emit unknowns so the agent cannot carry forward old state.
+            skipped = run_whole_probe(root, now + timedelta(minutes=10), probe_budget=1)["metrics"]
+            self.assertEqual(skipped["candidate_pool_state"], "unknown")
+            for key in ("candidate_listed", "controller_spec_drift", "controller_price_hr", "eenp_staked"):
+                self.assertIsNone(skipped[key])
+            expired = run_whole_probe(root, now + timedelta(hours=1), theta_answers=False)["metrics"]
+            self.assertIsNone(expired["eenp_staked"])
+            self.assertEqual(expired["candidate_pool_state"], "unknown")
+            self.assertEqual(expired["wallet_as_of"], iso_z(now))
+            self.assertEqual(expired["pending_as_of"], iso_z(now))
 
     def test_candidate_pool_state_distinguishes_rented_deployments(self) -> None:
         """0.5.1: off-pool because of an active user-* deployment reports rented (expected), not unlisted."""
@@ -2409,11 +3547,37 @@ class ProviderHealthTests(unittest.TestCase):
         self.assertEqual(self.metrics["discovery_worker_reported"]["waiting_reason"], "CrashLoopBackOff")
         self.assertEqual(self.metrics["discovery_worker_reported"]["last_exit_code"], 1)
 
+    def test_an_older_fault_that_joins_an_open_episode_moves_its_start_back(self) -> None:
+        """The API check qualifies after 2 minutes, the worker after 5, with Kubernetes' older time."""
+        pod = [worker_pod(ready=False, restarts=1594, changed="2026-01-06T21:43:05Z")]
+        for _ in range(3):
+            self.step(pod, "connect_timeout")
+        self.assertEqual(self.metrics["provider_state"], "impaired")
+        self.assertEqual(self.metrics["provider_impaired_since"], "2026-01-10T00:01:00Z")
+        for _ in range(3):
+            self.step(pod, "connect_timeout")
+        self.assertEqual(self.metrics["provider_impaired_since"], "2026-01-06T21:43:05Z")
+        self.assertIn("for 3 days (since 2026-01-06 21:43 UTC)", self.warnings[0])
+        # The start stays when the older part is healthy again and the other still fails.
+        for _ in range(4):
+            self.step(api="connect_timeout")
+        self.assertEqual(self.metrics["provider_impaired_since"], "2026-01-06T21:43:05Z")
+
+    def test_a_newer_fault_that_joins_keeps_the_start(self) -> None:
+        self.settle()
+        for _ in range(3):
+            self.step(api="connect_timeout")
+        since = self.metrics["provider_impaired_since"]
+        for _ in range(7):
+            self.step([worker_pod(ready=False, restarts=20)], "connect_timeout")
+        self.assertIn("worker", self.state["episode"]["parts"])
+        self.assertEqual(self.metrics["provider_impaired_since"], since)
+
     def test_quiet_tunnel_is_evidence_beside_a_failed_check_only(self) -> None:
         self.settle()
         for i in range(8):
             self.step(api="connect_timeout", tunnel={"rx_bytes": 500, "tx_bytes": 1000 + i, "tx_dropped": i})
-        self.assertIn("The cluster tunnel received nothing for 7 min", self.warnings[0])
+        self.assertIn("The cluster tunnel received nothing for at least 7 min", self.warnings[0])
         self.assertEqual(self.metrics["cluster_tunnel_rx_bytes"], 500)
         self.assertEqual(self.metrics["cluster_tunnel_tx_dropped"], 7)
 
@@ -2533,6 +3697,153 @@ class ProviderHealthTests(unittest.TestCase):
         # Read anew by every probe run: an update of it recreates no container.
         self.assertIn("provider_health.py", doc["deployment"]["runtime_files"])
         self.assertNotIn("provider_health.py", doc["deployment"]["start_files"])
+
+
+class RentalIncomeTests(unittest.TestCase):
+    """Multi-day rental accrual, ledger splits, and work-starvation handling (TASK-64)."""
+
+    def test_long_running_rental_accrual_suppresses_starvation_without_moving_event(self) -> None:
+        from decimal import Decimal
+
+        with tempfile.TemporaryDirectory() as tmp:
+            store = observation_store.Store(Path(tmp) / "observations.sqlite3")
+            try:
+                ident = "wallet-test:machine-test"
+                start_s = "2026-10-10 00:30:00"
+                t0 = datetime(2026, 10, 10, 0, 35, 0, tzinfo=timezone.utc)
+                t_day2 = datetime(2026, 10, 12, 6, 30, 0, tzinfo=timezone.utc)  # 54h after start
+                t_day3 = datetime(2026, 10, 13, 6, 30, 0, tzinfo=timezone.utc)  # 78h after start
+
+                def rental(reward: str) -> dict:
+                    return {
+                        "id": "dep-rental-1",
+                        "container_image": "example/gpu-ssh:latest",
+                        "start_time": start_s,
+                        "end_time": "0001-01-01 00:00:00",
+                        "price_hr": "1300",
+                        "reward_usd": reward,
+                    }
+
+                # Day 0: rental starts and earns its first increment alongside one completed job.
+                store.upsert_records(
+                    ident,
+                    "jobs",
+                    [{"id": "job-1", "service_name": "inference-a", "success_time": "2026-10-10T00:10:00Z", "reward_usd": "0.007"}],
+                    observation_store.iso_z(t0),
+                )
+                store.upsert_records(ident, "deployments", [rental("0.010000")], observation_store.iso_z(t0))
+                ev0, w0 = store.claim_unemitted_events(ident, observation_store.iso_z(t0))
+                self.assertEqual(w0, [])
+                dep_ev0 = [e for e in ev0 if e["fields"]["worker"] == "deployments"][0]
+                self.assertEqual(dep_ev0["id"], "dep-rental-1@2026-10-10T00:30:00Z")
+                self.assertEqual(dep_ev0["occurred_at"], "2026-10-10T00:30:00Z")
+
+                # Day 2 (54h later): same rental ID with higher reward_usd.
+                store.upsert_records(ident, "deployments", [rental("7.020000")], observation_store.iso_z(t_day2))
+                ev2, w2 = store.claim_unemitted_events(ident, observation_store.iso_z(t_day2))
+                self.assertEqual(w2, [])
+                self.assertEqual(len(ev2), 1)
+                # Event ID and start timestamp stay unchanged (not moved while running).
+                self.assertEqual(ev2[0]["id"], "dep-rental-1@2026-10-10T00:30:00Z")
+                self.assertEqual(ev2[0]["occurred_at"], "2026-10-10T00:30:00Z")
+                self.assertEqual(ev2[0]["fields"]["reward_usd"], "7.020000")
+
+                # Totals count the rental once and split jobs vs deployments cleanly.
+                jobs_sum = store.summary(ident, "jobs")
+                depl_sum = store.summary(ident, "deployments")
+                self.assertEqual(jobs_sum["count"], 1)
+                self.assertEqual(depl_sum["count"], 1)
+                self.assertEqual(Decimal(jobs_sum["reward_usd"]), Decimal("0.007"))
+                self.assertEqual(Decimal(depl_sum["reward_usd"]), Decimal("7.020000"))
+
+                # Positive reward revision at 54h counts as paid activity -> NOT work_starved.
+                m, warns = probe.evaluate_work_starvation(1, store.latest_paid_event_time(ident), t_day2 + timedelta(minutes=5))
+                self.assertFalse(m["work_starved"])
+                self.assertEqual(m["last_paid_job_at"], observation_store.rfc3339(t_day2))
+                self.assertLess(m["hours_since_paid_job"], 1.0)
+                self.assertEqual(warns, [])
+
+                # Day 3 (78h later): still rising -> still NOT work_starved.
+                store.upsert_records(ident, "deployments", [rental("10.140000")], observation_store.iso_z(t_day3))
+                m3, warns3 = probe.evaluate_work_starvation(1, store.latest_paid_event_time(ident), t_day3 + timedelta(minutes=5))
+                self.assertFalse(m3["work_starved"])
+                self.assertEqual(warns3, [])
+
+                # If the reward then freezes for 49h while the pod stays scheduled, work_starved warns.
+                t_frozen = t_day3 + timedelta(hours=49)
+                store.upsert_records(ident, "deployments", [rental("10.140000")], observation_store.iso_z(t_frozen))
+                m_frozen, warns_frozen = probe.evaluate_work_starvation(1, store.latest_paid_event_time(ident), t_frozen)
+                self.assertTrue(m_frozen["work_starved"])
+                self.assertGreaterEqual(m_frozen["hours_since_paid_job"], 48.0)
+                self.assertEqual(len(warns_frozen), 1)
+            finally:
+                store.close()
+
+    def test_legacy_observations_db_migrates_reward_changed_at_column(self) -> None:
+        import sqlite3
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "observations.sqlite3"
+            # Seed a pre-0.6.3 records table without reward_changed_at.
+            conn = sqlite3.connect(db_path)
+            conn.executescript("""
+                CREATE TABLE records (
+                  identity TEXT NOT NULL, kind TEXT NOT NULL, record_id TEXT NOT NULL,
+                  first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL, event_time TEXT,
+                  start_time TEXT, end_time TEXT, reward_usd TEXT, service_name TEXT,
+                  state TEXT, payload_sha256 TEXT NOT NULL, payload_json TEXT NOT NULL,
+                  PRIMARY KEY (identity, kind, record_id)
+                );
+                INSERT INTO records VALUES (
+                  'w:m', 'deployments', 'dep-old@2026-10-10T00:00:00Z',
+                  '2026-10-10T00:01:00Z', '2026-10-10T00:01:00Z', '2026-10-10T00:00:00Z',
+                  '2026-10-10T00:00:00Z', NULL, '1.000000', 'img', 'running', 'sha', '{}'
+                );
+            """)
+            conn.commit()
+            conn.close()
+
+            store = observation_store.Store(db_path)
+            try:
+                # Before any new revision, falls back cleanly to event_time.
+                self.assertEqual(store.latest_paid_event_time("w:m"), "2026-10-10T00:00:00Z")
+                # Next positive revision populates reward_changed_at.
+                t_later = "2026-10-12T12:00:00Z"
+                store.upsert_records(
+                    "w:m",
+                    "deployments",
+                    [{"id": "dep-old", "start_time": "2026-10-10 00:00:00", "end_time": "0001-01-01 00:00:00", "reward_usd": "6.500000"}],
+                    t_later,
+                )
+                self.assertEqual(store.latest_paid_event_time("w:m"), t_later)
+            finally:
+                store.close()
+
+    def test_manifest_books_earned_from_ledger_rise_and_separates_rentals_and_jobs(self) -> None:
+        doc = manifest_doc()
+        incomes = doc["telemetry"]["income"]
+        self.assertEqual(len(incomes), 1)
+        earned = incomes[0]
+        self.assertEqual(earned["id"], "earned")
+        self.assertNotIn("event", earned)
+        self.assertEqual(earned["total"], "recorded_total_usd")
+        self.assertEqual(earned["pending"], "pending_usd")
+
+        metrics = {m["name"]: m for m in doc["telemetry"]["metrics"]}
+        self.assertEqual(metrics["recorded_jobs_usd"]["nature"], "total")
+        self.assertEqual(metrics["recorded_jobs_usd"]["part_of"], "recorded_total_usd")
+        self.assertEqual(metrics["recorded_deployments_usd"]["nature"], "total")
+        self.assertEqual(metrics["recorded_deployments_usd"]["part_of"], "recorded_total_usd")
+        # Work protection slot and metric name remain unchanged; label clarifies scheduled pods.
+        self.assertEqual(metrics["active_jobs"]["standard"], "work.active")
+        self.assertEqual(metrics["active_jobs"]["label"], "Scheduled workload pods")
+
+        sections = {s["id"]: s for s in doc["telemetry"]["view"]["sections"]}
+        wallet = sections["wallet"]
+        self.assertEqual(wallet["tab"], "earnings")
+        self.assertIn("recorded_deployments_usd", wallet["figures"])
+        self.assertIn("recorded_jobs_usd", wallet["figures"])
+        self.assertIn("job_completed", wallet["events"])
 
 
 if __name__ == "__main__":

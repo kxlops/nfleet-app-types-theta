@@ -22,14 +22,18 @@ a payload.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import fcntl
+import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
+import socket
+import sqlite3
+import ssl
 import subprocess
 import sys
 import time
@@ -41,7 +45,8 @@ if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
 from observation_store import _DECIMAL_TEXT, Store, UnreadableRecord, dec_str, iso_z, parse_z, rfc3339  # noqa: E402
-from observation_sync import sync_kind  # noqa: E402
+from observation_sync import (HistoryBudgetExceeded, HistoryPacingLimit, HistoryWindowTooLarge, MAX_HISTORY_WINDOW,
+                              MIN_HISTORY_WINDOW, sync_kind)  # noqa: E402
 from provider_health import (  # noqa: E402
     PROVIDER_HEALTH_FILE,
     advance,
@@ -88,6 +93,17 @@ MARKET_CACHE_TTL_SECONDS = 300
 MARKET_RECHECK_TTL_SECONDS = 60
 CANDIDATE_RELISTING_GRACE_SECONDS = 900  # 15m: Theta host-gpu-probe + candidate pool refresh after pod transitions
 STATUS_FRESH_TTL_SECONDS = 45
+STATUS_CHECKS = ("connection_status", "gpu_detected", "gpu_verified", "network_test")
+# GetStatus also asks Theta for the node's recent jobs. These two answers say that only that
+# part failed at Theta: the client on the node works (status_only_fault).
+STATUS_HISTORY_ERRORS = ("history_timeout", "history_busy")
+STATUS_ATTEMPT_MAX_AGE_SECONDS = 900
+INTERNAL_API_PROOF_SECONDS = 300
+# "busy" is an immediate refusal. It comes in spells of a few seconds, so the waits before the same
+# read is asked again reach past one.
+HISTORY_BUSY_WAITS = (1.0, 2.0, 4.0)
+HISTORY_LOCK_RETRY_SECONDS = 50  # due again at the next run: nothing was sent to Theta
+HISTORY_READ_SECONDS = 2.0  # a read is not asked again when less time than this would be left for it
 GPU_CONTENTION_RATIO = 0.85
 GPU_OOM_RECENT_SECONDS = 1800
 GPU_OOM_PATTERNS = (
@@ -313,9 +329,20 @@ def _acquire_rpc_lock(wait_seconds: float = 4.0):
 
 def rpc_call(method: str, params: list | None = None, timeout: float = 15.0) -> dict:
     t0 = time.monotonic()
-    lock_fh = _acquire_rpc_lock(wait_seconds=min(8.0, max(1.0, timeout * 0.5)))
+    started = time.time()
+    trace = trial_start(int(started)) is not None
+    caller = {"edgecloud.GetJobs": "jobs", "edgecloud.GetDeployments": "deployments",
+              "edgecloud.SetPrice": "price"}.get(method, "other")
+    if method == "edgecloud.GetStatus":
+        caller = "health" if "--health" in sys.argv[1:] else (
+            "check" if os.environ.get("NFLEET_PROBE_MODE") == "check" else "probe")
+    outcome = "unsent"
+    lock_fh = None
     try:
-        rem_timeout = max(2.0, timeout - (time.monotonic() - t0))
+        lock_fh = _acquire_rpc_lock(wait_seconds=min(8.0, max(0.01, timeout * 0.5)))
+        rem_timeout = timeout - (time.monotonic() - t0)
+        if rem_timeout <= 0:
+            raise TimeoutError("edgecloud RPC deadline exhausted")
         payload = json.dumps(
             {"jsonrpc": "2.0", "method": method, "params": params or [], "id": 1}
         ).encode("utf-8")
@@ -325,12 +352,20 @@ def rpc_call(method: str, params: list | None = None, timeout: float = 15.0) -> 
             headers={"Content-Type": "application/json"},
             method="POST",
         )
+        outcome = "transport_error"
         with _NO_PROXY_OPENER.open(req, timeout=rem_timeout) as resp:
             body = json.loads(resp.read().decode("utf-8"))
         if body.get("error"):
             raise RuntimeError(f"{method} error: {body['error']}")
         res = body.get("result")
+        outcome = "answer" if isinstance(res, dict) else "invalid_payload"
         return res if isinstance(res, dict) else {}
+    except Exception as exc:
+        if trace:
+            error, code = status_error_details(exc)
+            if outcome != "unsent" or error == "lock_busy":
+                outcome = "http_503" if code == 503 else error
+        raise
     finally:
         if lock_fh is not None:
             try:
@@ -338,6 +373,273 @@ def rpc_call(method: str, params: list | None = None, timeout: float = 15.0) -> 
             except OSError:
                 pass
             lock_fh.close()
+        if trace:
+            trial_record(caller, outcome, started, time.monotonic() - t0)
+
+
+def status_error_details(exc: Exception) -> tuple[str, int | None]:
+    """Keep only allowlisted facts, never a wrapped URL, identifier or response body."""
+    if isinstance(exc, TimeoutError) and str(exc) == "edgecloud RPC lock busy":
+        return "lock_busy", None
+    if isinstance(exc, urllib.error.HTTPError):
+        return ("http_5xx" if 500 <= exc.code < 600 else "http_error"), exc.code
+    if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, Exception):
+        return status_error_details(exc.reason)
+    if isinstance(exc, socket.gaierror):
+        return "dns_failure", None
+    if isinstance(exc, ssl.SSLError):
+        return "tls_failure", None
+    if isinstance(exc, TimeoutError):
+        return "deadline", None
+    if isinstance(exc, ConnectionResetError):
+        return "connection_reset", None
+    if isinstance(exc, ValueError):
+        return "invalid_payload", None
+    if isinstance(exc, OSError):
+        return "transport_error", None
+    # The client wraps an upstream HTTP response inside a JSON-RPC error string. Read
+    # its status and known history reason without exporting the rest of the message.
+    text = str(exc)
+    match = re.search(r"request failed with status code ([1-5][0-9]{2})\b", text)
+    if match:
+        code = int(match.group(1))
+        if code == 503 and "Node history query timed out" in text:
+            return "history_timeout", code
+        if code == 503 and "Node history is busy" in text:
+            return "history_busy", code
+        return ("http_5xx" if code >= 500 else "http_error"), code
+    return "rpc_error", None
+
+
+def fetch_error_text(error: str, code: int | None) -> str:
+    reason = {
+        "history_timeout": "history query timed out", "history_busy": "history is busy",
+        "http_5xx": "HTTP service error", "http_error": "HTTP request refused",
+        "deadline": "local request deadline exceeded", "dns_failure": "DNS lookup failed",
+        "tls_failure": "TLS verification or connection failed", "connection_reset": "connection reset",
+        "invalid_payload": "unreadable source response", "transport_error": "transport failed",
+        "rpc_error": "RPC request failed",
+        "storage_failure": "observation storage failed",
+        "page_capacity": "history window exceeds the bounded page capacity",
+    }.get(error, "request failed")
+    if type(code) is int:
+        reason += f" (HTTP {code})"
+    return reason
+
+
+def status_reporting(metrics: dict) -> tuple[str, str]:
+    """Explain reporting independently of local workload readiness, using safe facts only."""
+    source = metrics.get("probe_source")
+    error = metrics.get("status_error_class")
+    if source == "unavailable":
+        state = "unavailable"
+    elif error or source in ("sqlite_cache", "recovery_cache"):
+        state = "delayed"
+    elif source == "live_rpc":
+        state = "fresh"
+    elif source == "sqlite_fresh_cache":
+        state = "cached"
+    else:
+        state = "unavailable"
+
+    parts = []
+    if error:
+        parts.append(f"Probe status fetch failed: {fetch_error_text(error, metrics.get('status_http_status'))}.")
+    if source == "live_rpc":
+        parts.append("This run received a live status answer.")
+    elif source in ("sqlite_fresh_cache", "sqlite_cache"):
+        age = metrics.get("status_age_seconds")
+        age_text = f"{age} s old" if type(age) is int else "age unknown"
+        parts.append(f"SQLite status ({age_text}).")
+    elif source == "recovery_cache":
+        parts.append("Recovery checks available for context only, original status time unknown.")
+    else:
+        parts.append("No usable status.")
+    if state in ("delayed", "unavailable"):
+        parts.append("Current RPC readiness unverified.")
+    success = metrics.get("status_last_success_at")
+    parts.append(f"Theta last answered {success}." if success else "No answer from Theta on record.")
+    return state, " ".join(parts)
+
+
+def within(value: object, now: datetime, seconds: int) -> bool:
+    try:
+        return 0 <= (now - parse_z(value)).total_seconds() <= seconds
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def monitor_misses_only_status(mon: dict) -> bool:
+    """The monitor calls the node unhealthy for want of Theta's status and nothing else (monitor.sh, healthy)."""
+    node, health = mon.get("node") or {}, mon.get("health") or {}
+    return bool(
+        all(health.get(k) in (None, "", "unknown", "complete") for k in STATUS_CHECKS)
+        and (mon.get("dns") or {}).get("ok") and (mon.get("https") or {}).get("ok")
+        and node.get("ready") is True and node.get("schedulable") is True
+        and (whole_number(node.get("gpu_allocatable")) or 0) > 0
+        and mon.get("workloads") is not None and mon.get("gpu") is not None
+    )
+
+
+def status_only_fault(outcome: dict, confirmed_at: str | None, metrics: dict, now: datetime) -> bool:
+    """GetStatus fails only on Theta's job history, and the node is shown to work without it.
+
+    The proof is this run's own: Kubernetes has the node ready and the cluster's internal API
+    answered from it within minutes. confirmed_at is when Theta last reported all of STATUS_CHECKS
+    complete; a node Theta never confirmed, or whose last status was incomplete, stays not ready."""
+    return bool(
+        outcome.get("http_status") == 503 and outcome.get("error_class") in STATUS_HISTORY_ERRORS
+        and within(outcome.get("attempted_at"), now, STATUS_ATTEMPT_MAX_AGE_SECONDS)
+        and confirmed_at and metrics.get("node_ready") is True
+        and metrics.get("provider_state") != "impaired"
+        and within(metrics.get("internal_api_last_ok_at"), now, INTERNAL_API_PROOF_SECONDS)
+    )
+
+
+def history_diagnostics(store: Store | None, identity: str, kind: str, now: datetime, result: str) -> dict:
+    """Report only the interval in the existing checkpoint, never inferred all-time coverage."""
+    outcome = {"attempted_at": None, "last_success_at": None, "error_class": "",
+               "http_status": None, "failure_count": None}
+    checkpoint = updated = None
+    policy = {"window_seconds": None, "next_attempt_at": None, "cursor_at": None, "target_at": None}
+    if store is not None:
+        outcome = store.source_outcome(identity, kind)
+        checkpoint = store.checkpoint(identity, kind)
+        updated = store.checkpoint_updated_at(identity, kind)
+        policy = store.history_policy(identity, kind)
+    successes = [s for s in (outcome["last_success_at"], iso_z(updated) if updated else None) if s]
+    last_success = max(successes) if successes else None
+    start = end = None
+    state = "unknown"
+    parts = ["No recorded history coverage."]
+    if checkpoint is not None:
+        start, end = checkpoint
+        age = (now - end).total_seconds()
+        if start <= end <= now:
+            state = "incomplete" if age >= RECORD_SYNC_TTL_SECONDS or outcome["error_class"] or policy["cursor_at"] else "current"
+        parts = [f"Recorded interval {iso_z(start)} to {iso_z(end)}."]
+        if policy["cursor_at"]:
+            parts.append(f"History refresh incomplete from {policy['cursor_at']} to {policy['target_at']}.")
+        elif state == "incomplete":
+            parts.append(f"History incomplete after {iso_z(end)}.")
+        elif state == "unknown":
+            parts.append("Coverage timing is unknown.")
+        parts.append("Data outside this interval is not certified.")
+    if outcome["error_class"]:
+        parts.append(f"Last recorded failure: {fetch_error_text(outcome['error_class'], outcome['http_status'])}.")
+    reason = {"success": "Sync completed.", "failed": "Sync failed this run.",
+              "not_due": "Not due this run.", "status_unavailable": "Not attempted: live status unavailable.",
+              "source_unavailable": "Not attempted: local service or verified identity unavailable.",
+              "progress": "Completed bounded windows; catch-up remains.", "backoff": "Not attempted: retry delay.",
+              "budget_skipped": "Not attempted: probe budget exhausted.", "check_skipped": "Not attempted in check mode.",
+              "lock_busy": "Not attempted: RPC lock busy.", "unavailable": "History ledger not read."}[result]
+    parts.append(reason)
+    if policy["next_attempt_at"]:
+        parts.append(f"Next attempt {policy['next_attempt_at']}.")
+    parts.append(f"Last successful read {last_success}." if last_success else "Last successful read unknown.")
+    prefix = f"history_{kind}_"
+    return {prefix + k: v for k, v in {
+        "state": state, "detail": " ".join(parts), "last_result": result,
+        "last_attempt_at": outcome["attempted_at"], "last_success_at": last_success,
+        "error_class": outcome["error_class"], "http_status": outcome["http_status"],
+        "failure_count": outcome["failure_count"], "covered_from": iso_z(start) if start else None,
+        "covered_through": iso_z(end) if end else None,
+        "next_attempt_at": policy["next_attempt_at"], "window_seconds": policy["window_seconds"],
+        "refresh_from_at": policy["cursor_at"], "refresh_until_at": policy["target_at"],
+    }.items()}
+
+
+def collect_history_diagnostics(store: Store, identity: str, now: datetime, now_s: str, status: dict,
+                                live_rpc_ok: bool, deadline: float, fetch_page, *, local_ready: bool = False) -> dict:
+    metrics = {}
+    # Share a start-rate limit across the two sources, outside the RPC lock.
+    next_read = 0.0
+    for index, kind in enumerate(("deployments", "jobs")):
+        updated = store.checkpoint_updated_at(identity, kind)
+        policy = store.history_policy(identity, kind)
+        previous = store.source_outcome(identity, kind)
+        if os.environ.get("NFLEET_PROBE_MODE") == "check":
+            result = "check_skipped"
+        elif not local_ready:
+            result = "source_unavailable"
+        elif policy["next_attempt_at"] and now < parse_z(policy["next_attempt_at"]):
+            result = "backoff" if previous["error_class"] else "not_due"
+        elif not policy["next_attempt_at"] and updated is not None and (now - updated).total_seconds() < RECORD_SYNC_TTL_SECONDS:
+            result = "not_due"
+        elif deadline - time.monotonic() <= 4.0:
+            result = "budget_skipped"
+        else:
+            available = deadline - time.monotonic() - 4.0
+            source_deadline = time.monotonic() + available / (2 - index)
+            def limited_fetch(which, start, end, page, size):
+                nonlocal next_read
+                if next_read >= source_deadline:
+                    raise HistoryPacingLimit()
+                for busy_wait in (*HISTORY_BUSY_WAITS, None):
+                    wait = next_read - time.monotonic()
+                    if wait > 0:
+                        time.sleep(wait)
+                    started = time.monotonic()
+                    next_read = started + 0.5
+                    remaining = source_deadline - started
+                    if remaining <= 0:
+                        raise HistoryBudgetExceeded()
+                    try:
+                        return fetch_page(which, start, end, page, size, request_timeout=min(4.0, remaining))
+                    except Exception as exc:
+                        if busy_wait is None or status_error_details(exc)[0] != "history_busy":
+                            raise
+                        retry_at = max(next_read, time.monotonic() + busy_wait)
+                        if retry_at + HISTORY_READ_SECONDS > source_deadline:
+                            raise  # and leave next_read alone: the other source must not sit out this wait
+                        next_read = retry_at
+            error, code = "", None
+            stats = {"calls": 0, "windows": 0, "window_seconds": policy["window_seconds"],
+                     "cursor_at": policy["cursor_at"], "target_at": policy["target_at"]}
+            try:
+                batch = sync_kind(store, identity, kind, now, now_s,
+                                  list(status.get(f"recent_{kind}") or []) if live_rpc_ok else [], limited_fetch,
+                                  deadline=source_deadline, window_seconds=policy["window_seconds"], stats=stats,
+                                  cursor_at=policy["cursor_at"], target_at=policy["target_at"],
+                                  read_recent=kind == "jobs" and not live_rpc_ok,
+                                  smaller_may_help=lambda exc: status_error_details(exc)[0] in ("history_timeout", "deadline"))
+                if batch.get("recent_error"):
+                    raise batch["recent_error"]
+                result = "success" if batch["complete"] else "progress" if batch["windows"] else "budget_skipped"
+            except Exception as exc:
+                if isinstance(exc, sqlite3.Error):
+                    error = "storage_failure"
+                elif isinstance(exc, UnreadableRecord):
+                    error = "invalid_payload"
+                elif isinstance(exc, HistoryWindowTooLarge):
+                    error = "page_capacity"
+                else:
+                    error, code = status_error_details(exc)
+                result = "lock_busy" if error == "lock_busy" else "failed"
+            if stats["calls"] or result == "failed":
+                store.record_source_outcome(identity, kind, now_s, error if result == "failed" else "", code,
+                                            incomplete=result not in ("success", "failed") and not stats["windows"],
+                                            success_at=now_s if stats["windows"] else None,
+                                            new_streak=previous["error_class"] == "history_busy" != error)
+            window = stats["window_seconds"]
+            delay = RECORD_SYNC_TTL_SECONDS
+            if result == "failed" and not stats["windows"] and error != "history_busy":
+                # Neither a batch that completed a window nor a refusal is a reason to slow down
+                # or to ask for less: the refusal is short and says nothing about the request.
+                window = max(MIN_HISTORY_WINDOW, window // 2)
+                failures = store.source_outcome(identity, kind)["failure_count"]
+                jitter = int.from_bytes(hashlib.sha256(f"{identity}:{kind}:{now_s}".encode()).digest()[:2], "big") % 31
+                delay = min(1800, RECORD_SYNC_TTL_SECONDS * 2 ** min(max(failures - 1, 0), 3) + jitter)
+            elif result == "lock_busy" and not stats["calls"]:
+                delay = HISTORY_LOCK_RETRY_SECONDS
+            elif result == "success" or (result == "progress" and not batch["budget_exhausted"]):
+                # A full valid capped batch can recover from a previously shrunken
+                # window before the entire historical gap has finished scanning.
+                window = min(3600 if kind == "jobs" else MAX_HISTORY_WINDOW, window * 2)
+            store.save_history_policy(identity, kind, window, iso_z(now + timedelta(seconds=delay)),
+                                       stats["cursor_at"], stats["target_at"])
+        metrics.update(history_diagnostics(store, identity, kind, now, result))
+    return metrics
 
 
 def keystore_wallet_address(keystore_dir: Path = KEYSTORE_DIR) -> str:
@@ -446,28 +748,35 @@ def reconcile_configured_price(
         return observed_price_hr, False, f"SetPrice({target_price_hr}) failed: {exc}"
 
 
+def pending_matches(payload: dict, wallet: str, machine_id: str) -> bool:
+    body = payload.get("body") if isinstance(payload, dict) else None
+    return (isinstance(body, dict) and payload.get("status") == "success"
+            and str(body.get("wallet_address", "")).lower() == wallet.lower()
+            and str(body.get("machine_id", "")).lower() == machine_id.lower())
+
+
 def fetch_pending_rewards(wallet: str, machine_id: str, timeout: float = 5.0) -> tuple[dict, str | None]:
     """Theta's pending_reward_usd answer for this wallet and machine, and since when it is held.
 
-    Returns (answer, held_since). held_since is None while the answer is of this run, or of the
-    last PENDING_CACHE_TTL_SECONDS (the API is asked at most that often); when Theta did not
-    answer it is the UTC time of the answer that is sent again. ({}, None) when there is none.
+    Only a live answer has no held time. Cache hits retain the original observation
+    time even inside the request cooldown. Return ({}, None) when no answer exists.
     """
     if not wallet or not machine_id:
         return {}, None
     now_ts = time.time()
     cached: dict = {}
     cached_at: float | None = None
+
     if PENDING_CACHE_PATH.is_file():
         try:
             cached_at = PENDING_CACHE_PATH.stat().st_mtime
             loaded = json.loads(PENDING_CACHE_PATH.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict) and loaded.get("status") == "success":
+            if pending_matches(loaded, wallet, machine_id) and cached_at <= now_ts:
                 cached = loaded
         except Exception:
             cached = {}
     if cached and cached_at is not None and 0 <= now_ts - cached_at < PENDING_CACHE_TTL_SECONDS:
-        return cached, None
+        return cached, iso_z(datetime.fromtimestamp(cached_at, timezone.utc))
 
     url = f"{PENDING_API_BASE}/{wallet.lower()}/{machine_id}"
     try:
@@ -477,7 +786,7 @@ def fetch_pending_rewards(wallet: str, machine_id: str, timeout: float = 5.0) ->
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
-        if isinstance(payload, dict) and payload.get("status") == "success":
+        if pending_matches(payload, wallet, machine_id):
             try:
                 PENDING_CACHE_PATH.write_text(json.dumps(payload), encoding="utf-8")
             except OSError:
@@ -557,7 +866,7 @@ def whole_number(value: object) -> int | None:
 def fetch_wallet_chain_info(address: str, timeout: float = 4.0) -> tuple[dict, list[str]]:
     """The wallet's balances in wei as the chain reports them, and whether it has an EENP stake.
 
-    theta.GetAccount is asked at most once in CHAIN_CACHE_TTL_SECONDS. Without an answer the last
+    The balance and stake have separate observation times. Without an answer the last
     confirmed balances are sent again, held, with the time they were confirmed (wallet_as_of); with
     none confirmed yet nothing is sent. An account the chain does not know holds 0 of both.
     Returns (metrics, warnings).
@@ -577,18 +886,22 @@ def fetch_wallet_chain_info(address: str, timeout: float = 4.0) -> tuple[dict, l
     def held(entry: dict) -> dict:
         out: dict = {}
         coins = entry.get("coins")
-        if isinstance(coins, dict) and isinstance(coins.get("tfuelwei"), int) and isinstance(coins.get("thetawei"), int):
+        read_at = entry.get("read_at")
+        if (type(read_at) in (int, float) and 0 < read_at <= now and isinstance(coins, dict)
+                and type(coins.get("tfuelwei")) is int and type(coins.get("thetawei")) is int):
+            out["wallet_as_of"] = iso_z(datetime.fromtimestamp(read_at, timezone.utc))
             out["wallet_tfuelwei"] = coins["tfuelwei"]
             out["wallet_thetawei"] = coins["thetawei"]
             out["wallet_account_reported"] = entry.get("account")
-        if isinstance(entry.get("eenp_staked"), bool):
+        stake_at = entry.get("stake_at")
+        if (isinstance(entry.get("eenp_staked"), bool) and type(stake_at) in (int, float)
+                and 0 <= now - stake_at < CHAIN_CACHE_TTL_SECONDS):
             out["eenp_staked"] = entry["eenp_staked"]
         return out
 
-    read_at = cached.get("read_at")
-    if isinstance(read_at, (int, float)) and 0 <= now - float(read_at) < CHAIN_CACHE_TTL_SECONDS and "coins" in cached and "eenp_staked" in cached:
-        metrics = held(cached)
-        metrics["wallet_as_of"] = None
+    metrics = held(cached)
+    if ("wallet_tfuelwei" in metrics and "eenp_staked" in metrics
+            and now - cached["read_at"] < CHAIN_CACHE_TTL_SECONDS):
         return metrics, []
 
     warnings: list[str] = []
@@ -640,20 +953,15 @@ def fetch_wallet_chain_info(address: str, timeout: float = 4.0) -> tuple[dict, l
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             stake_body = json.loads(resp.read().decode("utf-8"))
         body_val = stake_body.get("body")
-        if isinstance(body_val, dict):
-            entry["eenp_staked"] = bool(body_val.get("hasEenpStake", False))
-        elif "body" in stake_body:
-            entry["eenp_staked"] = bool(body_val)
+        stake = body_val.get("hasEenpStake") if isinstance(body_val, dict) else body_val
+        if isinstance(stake, bool):
+            entry.update(eenp_staked=stake, stake_at=now)
     except Exception:
         pass
 
     metrics = held(entry)
-    if "wallet_tfuelwei" in metrics:
-        held_at = entry.get("read_at")
-        metrics["wallet_as_of"] = (
-            None if confirmed or not isinstance(held_at, (int, float))
-            else iso_z(datetime.fromtimestamp(float(held_at), timezone.utc))
-        )
+    if confirmed:
+        metrics["wallet_as_of"] = None
     if metrics:
         try:
             CHAIN_CACHE_PATH.write_text(json.dumps(entry), encoding="utf-8")
@@ -728,7 +1036,7 @@ def read_fresh_monitor_status(now_unix: int, path: Path | None = None) -> dict |
     if not isinstance(mon, dict):
         return None
     obs = mon.get("observed_unix")
-    if not isinstance(obs, (int, float)) or not 0 <= now_unix - int(obs) <= FRESH_RECOVERY_MAX_AGE_SECONDS:
+    if type(obs) not in (int, float) or not 0 <= now_unix - obs <= FRESH_RECOVERY_MAX_AGE_SECONDS:
         return None
     return mon
 
@@ -984,14 +1292,14 @@ def read_recovery_and_k8s_state(machine_id: str, now: datetime | None = None) ->
         "recovery_health": {},
     }
 
+    recovery_at = None
     if RECOVERY_STATUS_FILE.is_file():
         try:
             rec = json.loads(RECOVERY_STATUS_FILE.read_text(encoding="utf-8"))
-            if isinstance(rec, dict):
-                obs_unix = rec.get("observed_unix")
-                if isinstance(obs_unix, (int, float)):
-                    elapsed = now_unix - int(obs_unix)
-                    info["recovery_fresh"] = 0 <= elapsed <= FRESH_RECOVERY_MAX_AGE_SECONDS
+            observed = rec.get("observed_unix") if isinstance(rec, dict) else None
+            if type(observed) in (int, float) and 0 <= now_unix - observed <= FRESH_RECOVERY_MAX_AGE_SECONDS:
+                recovery_at = observed
+                info["recovery_fresh"] = True
                 info["node_ready"] = rec.get("node_ready") is True
                 info["disk_pressure"] = rec.get("disk_pressure") is True
                 info["schedulable"] = rec.get("schedulable") is True
@@ -1013,39 +1321,26 @@ def read_recovery_and_k8s_state(machine_id: str, now: datetime | None = None) ->
         except Exception:
             pass
 
-    # If recovery/status.json had an RPC timeout ("unknown"), also check monitor/status.json
-    rec_health = info.get("recovery_health") or {}
-    if rec_health.get("connection_status") in (None, "", "unknown") and MONITOR_STATUS_FILE.is_file():
-        try:
-            mon = json.loads(MONITOR_STATUS_FILE.read_text(encoding="utf-8"))
-            if isinstance(mon, dict):
-                mon_unix = mon.get("observed_unix")
-                if isinstance(mon_unix, (int, float)) and 0 <= (now_unix - int(mon_unix)) <= FRESH_RECOVERY_MAX_AGE_SECONDS:
-                    mon_health = mon.get("health")
-                    if isinstance(mon_health, dict) and mon_health.get("connection_status") not in (None, "", "unknown"):
-                        info["recovery_fresh"] = True
-                        info["recovery_health"] = {
-                            k: str(mon_health.get(k) or "unknown")
-                            for k in ("connection_status", "gpu_detected", "gpu_verified", "network_test")
-                        }
-                    mon_node = mon.get("node")
-                    if isinstance(mon_node, dict) and not info["node_ready"]:
-                        info["node_ready"] = mon_node.get("ready") is True
-                        info["schedulable"] = mon_node.get("schedulable") is True
-                        try:
-                            info["gpu_allocatable"] = int(Decimal(str(mon_node.get("gpu_allocatable") or 0)))
-                        except Exception:
-                            pass
-        except Exception:
-            pass
-
-    # The monitor sample carries taints, pressure conditions and control-plane reachability that
-    # recovery/status.json does not; a kubectl read below replaces the node part when it runs.
+    # Read the monitor once. RPC context and Kubernetes observations are
+    # independent. An older node sample cannot reverse a newer condition.
     mon_sample = read_fresh_monitor_status(now_unix)
     if mon_sample is not None:
         info["monitor"] = mon_sample
+        mon_health = mon_sample.get("health")
+        if (info["recovery_health"].get("connection_status") in (None, "", "unknown")
+                and isinstance(mon_health, dict)
+                and mon_health.get("connection_status") not in (None, "", "unknown")):
+            info["recovery_fresh"] = True
+            info["recovery_health"] = {k: str(mon_health.get(k) or "unknown") for k in STATUS_CHECKS}
         mon_node = mon_sample.get("node")
         if isinstance(mon_node, dict):
+            if "ready" in mon_node and (recovery_at is None or mon_sample["observed_unix"] > recovery_at):
+                info["node_ready"] = mon_node.get("ready") is True
+                info["schedulable"] = mon_node.get("schedulable") is True
+                try:
+                    info["gpu_allocatable"] = int(Decimal(str(mon_node.get("gpu_allocatable") or 0)))
+                except Exception:
+                    info["gpu_allocatable"] = 0
             info["node_detail"] = {
                 "taints": mon_node.get("taints") or [],
                 "pressure": mon_node.get("pressure") or [],
@@ -1685,11 +1980,14 @@ def evaluate_gpu_contention(
     return metrics, warnings
 
 
-def evaluate_work_starvation(active_jobs: int, last_paid_s: str | None, now: datetime) -> tuple[dict, list[str]]:
+def evaluate_work_starvation(active_jobs: int, last_paid_s: str | None, now: datetime, *,
+                             coverage_current: bool = True) -> tuple[dict, list[str]]:
     """Flag pods that are scheduled but have not produced a paid job/deployment for WORK_STARVED_HOURS."""
-    # work_starved fills a standard slot: true while the condition holds, false on every other
-    # run. The time and the hours are null while the ledger has no paid job.
-    metrics: dict = {"work_starved": False, "last_paid_job_at": None, "hours_since_paid_job": None}
+    # A gap may hide newer work. A recent paid event still rules out starvation.
+    metrics: dict = {
+        "work_starved": None if active_jobs and not coverage_current else False,
+        "last_paid_job_at": None, "hours_since_paid_job": None,
+    }
     warnings: list[str] = []
     if not last_paid_s:
         return metrics, warnings
@@ -1702,6 +2000,8 @@ def evaluate_work_starvation(active_jobs: int, last_paid_s: str | None, now: dat
     metrics["last_paid_job_at"] = rfc3339(last_paid)
     metrics["hours_since_paid_job"] = round(hours, 1)
     starved = active_jobs > 0 and hours >= WORK_STARVED_HOURS
+    if starved and not coverage_current:
+        return metrics, warnings
     metrics["work_starved"] = starved
     if starved:
         warnings.append(
@@ -1726,6 +2026,10 @@ def nvidia_components(detail: dict | None) -> list[dict]:
     return out
 
 
+UNKNOWN_MARKET = {"candidate_pool_state": "unknown", "candidate_listed": None,
+                  "controller_spec_reported": None, "controller_price_hr": None, "controller_spec_drift": None}
+
+
 def fetch_theta_market_info(
     machine_id: str,
     gpu_model: str = "",
@@ -1743,33 +2047,23 @@ def fetch_theta_market_info(
     if not machine_id:
         return {}, []
     now = time.time() if now_ts is None else float(now_ts)
-    cached_nodes: list[dict] | None = None
-    cached_spec: dict | None = None
-    cached_ts: float | None = None
-    cached_last_ok_at: float | None = None
-    cache_fresh = False
+    # A successful spec read says nothing about when the pool last answered.
+    # Older cache files have only one shared timestamp, so refresh both once.
+    cache = {}
     try:
-        if cache_path.is_file():
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if isinstance(cached, dict) and cached.get("machine_id") == machine_id:
-                if isinstance(cached.get("nodes"), list):
-                    cached_nodes = cached["nodes"]
-                if isinstance(cached.get("spec"), dict):
-                    cached_spec = cached["spec"]
-                if cached.get("timestamp") is not None:
-                    cached_ts = float(cached["timestamp"])
-                if cached.get("last_ok_at") is not None:
-                    cached_last_ok_at = float(cached["last_ok_at"])
-                cached_listed = (
-                    any(str(n.get("node") or "").strip().lower() == machine_id.lower() for n in cached_nodes)
-                    if cached_nodes is not None
-                    else False
-                )
-                ttl = MARKET_CACHE_TTL_SECONDS if (cached_listed or user_deployment_active) else MARKET_RECHECK_TTL_SECONDS
-                if cached_nodes is not None and cached_ts is not None and 0 <= now - cached_ts < ttl:
-                    cache_fresh = True
-    except Exception:
+        saved = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(saved, dict) and saved.get("machine_id") == machine_id and "timestamp" not in saved:
+            cache = saved
+    except (OSError, ValueError):
         pass
+
+    def fresh(at, ttl):
+        return type(at) in (int, float) and 0 <= now - at < ttl
+
+    def valid_pool(nodes):
+        return isinstance(nodes, list) and all(
+            isinstance(n, dict) and isinstance(n.get("node"), str) and n["node"].strip() for n in nodes
+        )
 
     def _default_fetch(url: str) -> dict:
         req = urllib.request.Request(
@@ -1780,28 +2074,36 @@ def fetch_theta_market_info(
             return json.loads(resp.read().decode("utf-8"))
 
     getter = fetch_json or _default_fetch
-    nodes_list = cached_nodes
-    spec_entry = cached_spec
-    fetched_any = False
-    if not cache_fresh:
+    spec_entry = cache.get("spec")
+    nodes_list = cache.get("nodes")
+    last_ok_at = cache.get("last_ok_at")
+    if not fresh(last_ok_at, CANDIDATE_RELISTING_GRACE_SECONDS):
+        last_ok_at = None
+    changed = False
+    if not isinstance(spec_entry, dict) or not fresh(cache.get("spec_at"), MARKET_CACHE_TTL_SECONDS):
+        spec_entry = None
         try:
-            spec_resp = getter(f"{THETA_NODE_SPEC_URL}{machine_id}")
-            spec_body = spec_resp.get("body") if isinstance(spec_resp, dict) else None
-            if isinstance(spec_body, list):
-                spec_entry = dict(spec_body[0]) if spec_body and isinstance(spec_body[0], dict) else {}
-                fetched_any = True
+            spec_body = getter(f"{THETA_NODE_SPEC_URL}{machine_id}").get("body")
+            if isinstance(spec_body, list) and (not spec_body or isinstance(spec_body[0], dict)):
+                spec_entry = spec_body[0] if spec_body else {}
+                cache.update(spec=spec_entry, spec_at=now)
+                changed = True
         except Exception:
             pass
+    cached_listed = valid_pool(nodes_list) and any(n["node"].strip().lower() == machine_id.lower() for n in nodes_list)
+    ttl = MARKET_CACHE_TTL_SECONDS if cached_listed or user_deployment_active else MARKET_RECHECK_TTL_SECONDS
+    if not valid_pool(nodes_list) or not fresh(cache.get("pool_at"), ttl):
+        nodes_list = None
         try:
-            nodes_resp = getter(THETA_COMMUNITY_NODES_URL)
-            nodes_body = nodes_resp.get("body") if isinstance(nodes_resp, dict) else None
-            if isinstance(nodes_body, list):
-                nodes_list = [n for n in nodes_body if isinstance(n, dict)]
-                fetched_any = True
+            nodes_body = getter(THETA_COMMUNITY_NODES_URL).get("body")
+            if valid_pool(nodes_body):
+                nodes_list = nodes_body
+                cache.update(nodes=nodes_list, pool_at=now)
+                changed = True
         except Exception:
             pass
 
-    out: dict = {}
+    out = dict(UNKNOWN_MARKET)
     warnings: list[str] = []
     if spec_entry is not None:
         # Theta's record of the node as it gave it; {} while it has none.
@@ -1822,9 +2124,11 @@ def fetch_theta_market_info(
                 drifts.append(f"price (${price_text(ctrl_price)} vs ${price_text(price_hr)})")
             if ctrl_stor is not None and k8s_storage_gib is not None and abs(ctrl_stor - k8s_storage_gib) >= 5.0:
                 drifts.append(f"storage ({ctrl_stor:.1f} vs {k8s_storage_gib:.1f} GiB)")
-            out["controller_spec_drift"] = ", ".join(drifts) if drifts else "in_sync"
+            if drifts:
+                out["controller_spec_drift"] = ", ".join(drifts)
+            elif None not in (ctrl_price, price_hr, ctrl_stor, k8s_storage_gib):
+                out["controller_spec_drift"] = "in_sync"
 
-    last_ok_at = cached_last_ok_at
     if nodes_list is not None:
         shard_counts: dict[str, int] = {}
         listed = False
@@ -1835,7 +2139,7 @@ def fetch_theta_market_info(
             if str(n.get("node") or "").strip().lower() == machine_id.lower():
                 listed = True
         if listed or user_deployment_active:
-            last_ok_at = now
+            last_ok_at = now if user_deployment_active else cache["pool_at"]
         if listed:
             pool_state = "listed"
         elif user_deployment_active:
@@ -1850,20 +2154,82 @@ def fetch_theta_market_info(
             pool_on = ", ".join(s for s, _ in sorted(shard_counts.items(), key=lambda kv: (-kv[1], kv[0])))
             warnings.append(f"busy + unlisted shard ({shard}; candidate pool on {pool_on})")
 
-    if fetched_any or last_ok_at != cached_last_ok_at:
+    if changed or last_ok_at != cache.get("last_ok_at"):
         try:
-            cache_payload: dict = {
-                "machine_id": machine_id,
-                "timestamp": now if fetched_any else (cached_ts if cached_ts is not None else now),
-                "spec": spec_entry if spec_entry is not None else {},
-                "nodes": nodes_list if nodes_list is not None else [],
-            }
-            if last_ok_at is not None:
-                cache_payload["last_ok_at"] = last_ok_at
-            cache_path.write_text(json.dumps(cache_payload), encoding="utf-8")
-        except Exception:
+            cache.update(machine_id=machine_id, last_ok_at=last_ok_at)
+            cache_path.write_text(json.dumps(cache), encoding="utf-8")
+        except OSError:
             pass
     return out, warnings
+
+
+# Opt-in, container-local trial. Leave a minute for the probe to sync the two timer
+# copies, measure five minutes at either end and reduce failed retries for 30 minutes.
+TRIAL_DIR = Path("/run/edgecloud-status-trial")
+TRIAL_BEGIN = 360
+TRIAL_END = TRIAL_BEGIN + 1800
+TRIAL_STOP = TRIAL_END + 300
+
+
+def trial_start(now: int) -> int | None:
+    try:
+        start = int((TRIAL_DIR / "start").read_text())
+    except (OSError, ValueError):
+        return None
+    return start if 0 <= now - start < TRIAL_STOP else None
+
+
+def defer_status(previous: dict, now: int, start: int | None) -> bool:
+    comparing = start is not None and TRIAL_BEGIN <= now - start < TRIAL_END
+    if not comparing and previous.get("failure_count", 0) < 3:
+        return False
+    if previous.get("http_status") != 503 or previous.get("error_class") not in STATUS_HISTORY_ERRORS:
+        return False
+    try:
+        return 0 <= now - parse_z(previous["attempted_at"]).timestamp() < 300
+    except (ValueError, TypeError, AttributeError, KeyError):
+        return False
+
+
+def trial_record(caller: str, outcome: str, started: float, elapsed: float) -> None:
+    try:
+        with (TRIAL_DIR / "calls").open("a") as stream:
+            stream.write(f"{int(started * 1000)} {caller} {outcome} {round(elapsed * 1000)}\n")
+    except OSError:
+        pass
+
+
+def trial_script(data: bytes, caller: str, start: int) -> bytes:
+    """Observe only the existing locked curl in the two timer copies. Never replay it."""
+    target = b"raw=$(flock -w 5 /run/lock/edgecloud-rpc.lock curl"
+    if data.count(target) != 1:
+        return data
+    # Keep the original shell's command substitution, including its exit code. The lock's
+    # distinct conflict code separates unsent calls. No response text goes into the log.
+    wrapper = rf"""
+trial_status() {{
+    local reply rc=0 outcome=transport_error began finished
+    began=$(date +%s%3N)
+    if (( began < {start * 1000} || began >= {(start + TRIAL_STOP) * 1000} )); then
+        flock "$@"
+        return $?
+    fi
+    reply=$(flock -E 75 "$@") || rc=$?
+    finished=$(date +%s%3N)
+    if (( rc == 75 )); then outcome=lock_busy
+    elif (( rc == 0 )); then
+        if [[ "$reply" == *"request failed with status code 503"* ]]; then outcome=http_503
+        elif jq -e '.result.connection_status' <<< "$reply" >/dev/null 2>&1; then outcome=answer
+        else outcome=rpc_error
+        fi
+    fi
+    printf '%s {caller} %s %s\n' "$began" "$outcome" "$((finished-began))" >> '{TRIAL_DIR}/calls' || :
+    printf '%s' "$reply"
+    return "$rc"
+}}
+"""
+    return data.replace(b"#!/bin/bash\n", b"#!/bin/bash\n" + wrapper.encode(), 1).replace(
+        target, target.replace(b"$(flock", b"$(trial_status"))
 
 
 def sync_runtime_scripts(
@@ -1872,6 +2238,7 @@ def sync_runtime_scripts(
     kubelet_env_file: Path | None = None,
 ) -> None:
     """Live-sync updated kubelet-limits/recovery/monitor scripts from /managed into /usr/local/sbin without container recreate."""
+    start = trial_start(int(time.time()))
     limits_updated = False
     for src_name, dst_name in (
         ("kubelet-limits.sh", "experiment-kubelet-limits"),
@@ -1884,6 +2251,8 @@ def sync_runtime_scripts(
             if not src.is_file() or not sbin_dir.is_dir():
                 continue
             data = src.read_bytes()
+            if start is not None and src_name in ("recovery.sh", "monitor.sh"):
+                data = trial_script(data, src.stem, start)
             if dst.is_file() and dst.read_bytes() == data:
                 continue
             tmp = sbin_dir / f".{dst_name}.tmp"
@@ -2020,50 +2389,90 @@ def collect_probe() -> dict:
 
     store_warning = ""
     cached_status_entry = None
+    previous_status = {}
+    identity_hint = f"{wallet_hint}:{machine_hint}" if wallet_hint and machine_hint else None
     try:
         store = Store(OBSERVATIONS_DB)
-        identity_hint = f"{wallet_hint}:{machine_hint}" if wallet_hint and machine_hint else None
-        cached_status_entry = store.latest_status(identity_hint) or store.latest_status(None)
     except Exception as exc:
         store = None
         store_warning = str(exc)
+    if store is not None and identity_hint:
+        try:
+            previous_status = store.source_outcome(identity_hint, "status")
+            cached_status_entry = store.latest_status(identity_hint)
+        except Exception:
+            store_warning = "Status cache could not be read"
 
     status_res: dict = {}
     live_rpc_ok = False
+    identity_mismatch = False
     rpc_ok = False
     rpc_error = ""
     probe_source = "unavailable"
     rpc_latency_ms = 0
+    status_attempted = False
+    status_error_class = ""
+    status_http_status = None
+    check_mode = os.environ.get("NFLEET_PROBE_MODE") == "check"
 
-    # If a very recent GetStatus snapshot (< 45s old) is already in SQLite and all 4 checks were complete,
-    # reuse it so 15-second probe ticks don't queue overlapping 10s GetStatus calls against EdgeCloud.
+    # When Theta last reported this node complete, whatever its age: never proof of readiness by
+    # itself, only that Theta had accepted the node (status_only_fault).
+    status_confirmed_at = None
+    status_answered_at = cached_status_entry[0] if cached_status_entry is not None else None
+    if cached_status_entry is not None:
+        observed, cached = cached_status_entry
+        if (str(cached.get("wallet_address", "")).lower() == wallet_hint
+                and str(cached.get("machine_id", "")).lower() == machine_hint
+                and all(cached.get(k) == "complete" for k in STATUS_CHECKS)):
+            status_confirmed_at = observed
+
+    # The snapshot table is shared with recovery. Only a timestamp matching this
+    # identity's last successful probe may bridge closely spaced probe ticks.
     if cached_status_entry is not None and edgecloud_svc_ok:
-        cached_obs_s, cached_status = cached_status_entry
+        observed, cached = cached_status_entry
         try:
-            cached_age = (now - parse_z(cached_obs_s)).total_seconds()
-        except Exception:
-            cached_age = 999999.0
-        if (
-            0 <= cached_age < STATUS_FRESH_TTL_SECONDS
-            and all(
-                cached_status.get(k) == "complete"
-                for k in ("connection_status", "gpu_detected", "gpu_verified", "network_test")
-            )
-        ):
-            status_res = dict(cached_status)
+            cached_age = (now - parse_z(observed)).total_seconds()
+        except (ValueError, TypeError, AttributeError):
+            cached_age = -1
+        if (not 0 <= cached_age <= FRESH_RECOVERY_MAX_AGE_SECONDS
+                or str(cached.get("wallet_address", "")).lower() != wallet_hint
+                or str(cached.get("machine_id", "")).lower() != machine_hint):
+            cached_status_entry = None
+        elif (cached_age < min(STATUS_FRESH_TTL_SECONDS, uptime) and not previous_status.get("error_class")
+              and previous_status.get("last_success_at") == observed
+              and all(cached.get(k) == "complete" for k in STATUS_CHECKS)):
+            status_res = dict(cached)
             rpc_ok = True
             probe_source = "sqlite_fresh_cache"
+    else:
+        cached_status_entry = None
 
-    if not rpc_ok:
+    deferred = not check_mode and defer_status(previous_status, now_unix, trial_start(now_unix))
+    if deferred:
+        rpc_latency_ms = None
+    elif not rpc_ok:
         rpc_t0 = time.monotonic()
+        status_attempted = True
         try:
-            status_res = rpc_call("edgecloud.GetStatus", timeout=8.0)
-            live_rpc_ok = bool(status_res)
-            rpc_ok = live_rpc_ok
-            if live_rpc_ok:
-                probe_source = "live_rpc"
+            answer = rpc_call("edgecloud.GetStatus", timeout=8.0)
+            required = ("wallet_address", "machine_id", *STATUS_CHECKS)
+            if not isinstance(answer, dict):
+                raise ValueError("invalid status response")
+            if any(hint and isinstance(answer.get(k), str) and answer[k].strip().lower() != hint
+                   for k, hint in (("wallet_address", wallet_hint), ("machine_id", machine_hint))):
+                identity_mismatch = True
+                raise ValueError("status identity mismatch")
+            if not all(isinstance(answer.get(k), str) and answer[k].strip() for k in required):
+                raise ValueError("incomplete status response")
+            status_res = answer
+            live_rpc_ok = rpc_ok = True
+            probe_source = "live_rpc"
         except Exception as exc:
-            rpc_error = str(exc)
+            status_error_class, status_http_status = status_error_details(exc)
+            status_attempted = status_error_class != "lock_busy"
+            rpc_error = f"EdgeCloud status: {status_error_class}"
+            if status_http_status is not None:
+                rpc_error += f" (HTTP {status_http_status})"
         rpc_latency_ms = int(round((time.monotonic() - rpc_t0) * 1000))
 
     wallet = str(status_res.get("wallet_address") or "").strip().lower() or wallet_hint
@@ -2081,44 +2490,55 @@ def collect_probe() -> dict:
     probe_events: list[dict] = []  # what happened on the node itself (an uncordon after a restart), ahead of the ledger's events
 
     try:
-        if cached_status_entry is not None:
-            cached_obs_s, cached_status = cached_status_entry
-            if not wallet:
-                wallet = str(cached_status.get("wallet_address") or "").strip().lower()
-            if not machine_id:
-                machine_id = str(cached_status.get("machine_id") or "").strip().lower()
-            if not status_res:
-                try:
-                    cached_age = (now - parse_z(cached_obs_s)).total_seconds()
-                except Exception:
-                    cached_age = 999999.0
-                if 0 <= cached_age <= FRESH_RECOVERY_MAX_AGE_SECONDS and edgecloud_svc_ok:
-                    status_res = dict(cached_status)
-                    rpc_ok = True
-                    probe_source = "sqlite_cache"
-                else:
-                    for meta_key in ("price_hr", "current_month_total_reward", "wallet_address", "machine_id"):
-                        if meta_key in cached_status and meta_key not in status_res:
-                            status_res[meta_key] = cached_status[meta_key]
-
-        rec_health = k8s_info.get("recovery_health") or {}
-        if not rpc_ok and k8s_info.get("recovery_fresh") and edgecloud_svc_ok:
-            if rec_health.get("connection_status") not in (None, "", "unknown"):
-                for hk in ("connection_status", "gpu_detected", "gpu_verified", "network_test"):
-                    if not status_res.get(hk) and rec_health.get(hk):
-                        status_res[hk] = rec_health[hk]
-                rpc_ok = True
+        # A fallback describes the previous observation only. Never fill missing
+        # fields in a live response or derive the current identity from a cache.
+        if not rpc_ok:
+            if cached_status_entry is not None:
+                probe_source = "sqlite_cache"
+            # The guard copies its last checks forward under a new time every minute, so its file says
+            # nothing once the ledger holds an answer to go by: that one is older than 180 seconds here.
+            elif (edgecloud_svc_ok and status_answered_at is None and k8s_info.get("recovery_fresh")
+                  and (k8s_info.get("recovery_health") or {}).get("connection_status") not in (None, "", "unknown")):
                 probe_source = "recovery_cache"
 
-        conn_status = str(status_res.get("connection_status") or rec_health.get("connection_status") or "")
-        gpu_detected_str = str(status_res.get("gpu_detected") or rec_health.get("gpu_detected") or "")
-        gpu_verified_str = str(status_res.get("gpu_verified") or rec_health.get("gpu_verified") or "")
-        network_test_str = str(status_res.get("network_test") or rec_health.get("network_test") or "")
+        status_outcome = {
+            "attempted_at": None, "last_success_at": None, "error_class": "", "http_status": None, "failure_count": 0,
+        }
+        if status_attempted and not check_mode:
+            status_outcome.update(attempted_at=now_s, last_success_at=now_s if live_rpc_ok else None,
+                                  error_class=status_error_class, http_status=status_http_status,
+                                  failure_count=0 if live_rpc_ok else 1)
+        if store is not None and wallet and machine_id:
+            try:
+                identity = f"{wallet}:{machine_id}"
+                if status_attempted and not check_mode:
+                    status_outcome = store.record_source_outcome(identity, "status", now_s,
+                                                                 status_error_class, status_http_status)
+                else:
+                    status_outcome = store.source_outcome(identity, "status")
+            except Exception:
+                warnings.append("Status diagnostic history could not be read or saved")
+        status_observed_at = None
+        if probe_source == "live_rpc":
+            status_observed_at = now_s
+        elif probe_source in ("sqlite_fresh_cache", "sqlite_cache") and cached_status_entry is not None:
+            status_observed_at = cached_status_entry[0]
+        # A recovery/monitor file can be refreshed from another cached file. Its mtime or
+        # observed_unix is not proof of when GetStatus last answered, so leave that unknown.
+        status_age_seconds = None
+        if status_observed_at is not None:
+            try:
+                age = (now - parse_z(status_observed_at)).total_seconds()
+                if age >= 0:
+                    status_age_seconds = int(age)
+            except (ValueError, TypeError):
+                status_observed_at = None
 
-        connection_ok = conn_status == "complete"
-        gpu_detected = gpu_detected_str == "complete"
-        gpu_verified = gpu_verified_str == "complete"
-        network_test = network_test_str == "complete"
+        # A check-mode result or replay cannot clear a persisted failure.
+        rpc_ok = rpc_ok and not status_outcome["error_class"]
+        connection_ok, gpu_detected, gpu_verified, network_test = (
+            rpc_ok and status_res.get(key) == "complete" for key in STATUS_CHECKS
+        )
 
         checks = {
             "systemd_running": sysd_ok,
@@ -2137,6 +2557,15 @@ def collect_probe() -> dict:
             "rpc_ready": rpc_ok,
             "rpc_latency_ms": rpc_latency_ms,
             "probe_source": probe_source,
+            "status_last_attempt_at": status_outcome["attempted_at"],
+            # The outcome is recorded since 0.6.6; an answer from before that is in the ledger.
+            "status_last_success_at": max(filter(None, (
+                status_outcome["last_success_at"], status_answered_at, now_s if live_rpc_ok else None)), default=None),
+            "status_error_class": status_outcome["error_class"],
+            "status_http_status": status_outcome["http_status"],
+            "status_failure_count": status_outcome["failure_count"],
+            "status_observed_at": status_observed_at,
+            "status_age_seconds": status_age_seconds,
             "node_ready": bool(k8s_info["node_ready"]),
             "disk_pressure": bool(k8s_info.get("disk_pressure", False)),
             "schedulable": bool(k8s_info["schedulable"]),
@@ -2149,10 +2578,19 @@ def collect_probe() -> dict:
             # that has cleared is sent empty and not left out.
             "store_warning": store_warning,
             "price_warning": "",
-            # The two alert conditions fill standard slots: true while the condition holds and
-            # false on every other run, also on a run that could not look.
+            "price_hr": None,
+            **UNKNOWN_MARKET,
+            "eenp_staked": None,
+            **pending_metrics({}, None)[0],
+            "wallet_as_of": None,
+            "wallet_account_reported": None,
+            "wallet_tfuelwei": None,
+            "wallet_thetawei": None,
+            "control_plane_ok": None,
+            "node_under_pressure": None,
+            # Explicit defaults prevent carry-forward if ledger collection fails.
             "gpu_contention": False,
-            "work_starved": False,
+            "work_starved": None if k8s_info["active_jobs"] else False,
             # Sent on every run for the same reason as the warnings: empty or null when there is
             # nothing to report.
             "ondemand_pod_last_error": "",
@@ -2161,12 +2599,20 @@ def collect_probe() -> dict:
             "hours_since_paid_job": None,
             "status_reported": None,
         }
+        reporting_state, reporting_detail = status_reporting(metrics)
+        if deferred:
+            reporting_detail += " Status retry deferred until five minutes after the last attempt."
+        metrics["status_reporting_state"] = reporting_state
+        metrics["status_reporting_detail"] = reporting_detail
+        for kind in ("jobs", "deployments"):
+            metrics.update(history_diagnostics(None, "", kind, now, "unavailable"))
         # edgecloud.GetStatus as it answered (in this run, or the ledger's copy of an answer),
         # without the two lists that are sent as events. Not sent for a status pieced together
         # from the recovery guard's file.
-        if probe_source in ("live_rpc", "sqlite_fresh_cache", "sqlite_cache") and status_res:
+        reported = cached_status_entry[1] if probe_source == "sqlite_cache" else status_res
+        if reported:
             metrics["status_reported"] = {
-                k: v for k, v in status_res.items() if k not in ("recent_jobs", "recent_deployments")
+                k: v for k, v in reported.items() if k not in ("recent_jobs", "recent_deployments")
             }
         if k8s_info.get("disk_pressure"):
             warnings.append("Kubernetes node DiskPressure is True (free disk space on data_dir is below eviction threshold)")
@@ -2230,6 +2676,28 @@ def collect_probe() -> dict:
         metrics.update(crashloop_metrics)
         warnings.extend(crashloop_warnings)
 
+        if store is not None and wallet and machine_id:
+            identity = f"{wallet}:{machine_id}"
+            if live_rpc_ok and not check_mode:
+                store.save_status(identity, now_s, status_res)
+                for kind in ("jobs", "deployments"):
+                    recent_list = list(status_res.get(f"recent_{kind}") or [])
+                    if recent_list:
+                        store.upsert_records(identity, kind, recent_list, now_s)
+
+            def fetch_page(kind: str, start: datetime, end: datetime, page: int, size: int,
+                           request_timeout: float = 4.0) -> dict:
+                method = "edgecloud.GetJobs" if kind == "jobs" else "edgecloud.GetDeployments"
+                # GetJobs RPC 0 produced upstream page -1. RPC 1 requests upstream page 0.
+                # GetDeployments uses the supplied zero-based index directly.
+                rpc_page = page + 1 if kind == "jobs" else page
+                return rpc_call(method, [{"start": iso_z(start), "end": iso_z(end), "page": rpc_page, "size": size}],
+                                timeout=min(request_timeout, max(0.01, deadline - time.monotonic() - 4.0)))
+            verified_local = bool(identity_hint and not identity_mismatch)
+            metrics.update(collect_history_diagnostics(store, f"{wallet}:{machine_id}", now, now_s, status_res,
+                                                       live_rpc_ok, deadline, fetch_page,
+                                                       local_ready=edgecloud_svc_ok and (live_rpc_ok or verified_local)))
+
         resolved_price_hr, price_updated, price_err = reconcile_configured_price(
             status_res,
             connection_ok=connection_ok and live_rpc_ok,
@@ -2243,6 +2711,26 @@ def collect_probe() -> dict:
             warnings.append(f"EdgeCloud's price_hr is not a whole number: {status_res.get('price_hr')!r}"[:160])
         if price_err:
             metrics["price_warning"] = price_err
+        if metrics["price_hr"] is None and not live_rpc_ok:
+            # The node's label has the price Theta lists it at, also while the status fails. Theta gives
+            # a node that registers anew its default price, so the configured one is set from here too:
+            # on a node Theta has accepted, in a run whose status call failed on Theta's history alone.
+            labels = (k8s_info.get("node_detail") or {}).get("labels") or {}
+            label_price = whole_number(labels.get("onthetaedgecloud.com/price-hr"))
+            if label_price is not None:
+                metrics["price_hr"], _, price_err = reconcile_configured_price(
+                    {"price_hr": label_price},
+                    connection_ok=bool(status_attempted and status_error_class in STATUS_HISTORY_ERRORS and not check_mode
+                                       and status_confirmed_at and edgecloud_svc_ok and k8s_info["node_ready"]
+                                       and deadline - time.monotonic() > 3.0),
+                    timeout=min(5.0, max(2.0, deadline - time.monotonic())),
+                )
+                target = configured_target_price_hr()
+                if target not in (None, metrics["price_hr"]):
+                    metrics["price_warning"] = (
+                        f"The node's label shows ${price_text(metrics['price_hr'])} an hour and not the configured "
+                        f"${price_text(target)}" + (f": {price_err}" if price_err else ""))
+                    warnings.append(metrics["price_warning"])
 
         if machine_id and (deadline - time.monotonic()) > 2.0:
             market_metrics, market_warnings = fetch_theta_market_info(
@@ -2264,12 +2752,8 @@ def collect_probe() -> dict:
 
         if store is not None and wallet and machine_id:
             identity = f"{wallet}:{machine_id}"
-            if (live_rpc_ok or price_updated) and status_res.get("wallet_address") and status_res.get("machine_id"):
+            if price_updated and live_rpc_ok and not check_mode:
                 store.save_status(identity, now_s, status_res)
-                for kind in ("jobs", "deployments"):
-                    recent_list = list(status_res.get(f"recent_{kind}") or [])
-                    if recent_list:
-                        store.upsert_records(identity, kind, recent_list, now_s)
 
             # Pending as Theta answers. Without an answer the last one is sent again, held, with
             # the time it was given (pending_as_of): from the cache file, else from the ledger.
@@ -2282,58 +2766,44 @@ def collect_probe() -> dict:
             pending_fresh = bool(pending_res) and pending_held is None
             if not pending_res:
                 cached_pending = store.latest_pending(identity)
-                if cached_pending is not None:
-                    pending_res, pending_held = cached_pending[1], rfc3339(parse_z(cached_pending[0]))
+                if cached_pending is not None and pending_matches(cached_pending[1], wallet, machine_id):
+                    try:
+                        observed = parse_z(cached_pending[0])
+                        if observed <= now:
+                            pending_res, pending_held = cached_pending[1], rfc3339(observed)
+                    except (ValueError, OverflowError):
+                        warnings.append("Pending reward observation time is invalid")
             pending_now, pending_warnings = pending_metrics(pending_res, pending_held)
             metrics.update(pending_now)
             warnings.extend(pending_warnings)
             if pending_fresh and not pending_warnings and pending_now["pending_reported"] is not None:
                 store.save_pending(identity, now_s, pending_res)
 
-            def fetch_rewards(start: datetime, end: datetime) -> dict:
-                rem = max(2.0, min(8.0, deadline - time.monotonic()))
-                return rpc_call("edgecloud.GetRewards", [{"start": iso_z(start), "end": iso_z(end)}], timeout=rem)
-
-            def fetch_page(kind: str, start: datetime, end: datetime, page: int, size: int) -> dict:
-                rem = max(2.0, min(8.0, deadline - time.monotonic()))
-                method = "edgecloud.GetJobs" if kind == "jobs" else "edgecloud.GetDeployments"
-                return rpc_call(
-                    method,
-                    [{"start": iso_z(start), "end": iso_z(end), "page": page, "size": size}],
-                    timeout=rem,
-                )
-
-            if live_rpc_ok:
-                for kind in ("deployments", "jobs"):
-                    if (deadline - time.monotonic()) <= 4.0:
-                        break
-                    cp_updated = store.checkpoint_updated_at(identity, kind)
-                    need_kind_sync = cp_updated is None or (now - cp_updated).total_seconds() >= RECORD_SYNC_TTL_SECONDS
-                    if need_kind_sync:
-                        recent_list = list(status_res.get(f"recent_{kind}") or [])
-                        try:
-                            sync_kind(store, identity, kind, now, now_s, recent_list, fetch_page, fetch_rewards)
-                        except UnreadableRecord as exc:
-                            # Not a call that timed out: a record the ledger does not take.
-                            warnings.append(f"the node's own ledger: {exc}"[:200])
-                        except Exception:
-                            pass
-
-            # Totals only: nfleet works out the figures of a period from these running totals and
-            # what was earned from the reward events. recorded_total_usd is the ledger's own sum
-            # of every reward, added as decimals and sent unrounded: a check on those events.
+            # Totals only: nfleet works out period and daily earnings from these running totals so
+            # multi-day rentals are booked on the hours and days they accrue. recorded_total_usd is
+            # the ledger's own sum of every job and deployment reward, split into recorded_jobs_usd
+            # and recorded_deployments_usd.
             jobs_all = store.summary(identity, "jobs")
             depl_all = store.summary(identity, "deployments")
 
             metrics["jobs_total"] = int(jobs_all["count"])
             metrics["deployments_total"] = int(depl_all["count"])
-            total_hist_usd = Decimal(dec_str(jobs_all["reward_usd"])) + Decimal(dec_str(depl_all["reward_usd"]))
+            jobs_hist_usd = Decimal(dec_str(jobs_all["reward_usd"]))
+            depl_hist_usd = Decimal(dec_str(depl_all["reward_usd"]))
+            total_hist_usd = jobs_hist_usd + depl_hist_usd
+            metrics["recorded_jobs_usd"] = source_number(str(jobs_hist_usd))
+            metrics["recorded_deployments_usd"] = source_number(str(depl_hist_usd))
             metrics["recorded_total_usd"] = source_number(str(total_hist_usd))
             latest_svc = store.latest_service(identity)
             if latest_svc:
                 metrics["latest_service"] = latest_svc
             starvation_metrics, starvation_warnings = evaluate_work_starvation(
-                int(metrics.get("active_jobs", 0)), store.latest_paid_event_time(identity), now
+                int(metrics["active_jobs"]), store.latest_paid_event_time(identity), now,
+                coverage_current=all(
+                    metrics[f"history_{kind}_state"] == "current"
+                    and parse_z(metrics[f"history_{kind}_covered_from"]) <= now - timedelta(hours=WORK_STARVED_HOURS)
+                    for kind in ("jobs", "deployments")
+                ),
             )
             metrics.update(starvation_metrics)
             warnings.extend(starvation_warnings)
@@ -2359,9 +2829,39 @@ def collect_probe() -> dict:
         metrics.update(wallet_metrics)
         warnings.extend(wallet_warnings)
 
-    starting_ok = all(checks[k] for k in ("systemd_running", "containerd_running", "edgecloud_service", "rpc_ready"))
+    # Of what the node itself shows, the first thing that is wrong.
+    local_fault = next((text for ok, text in (
+        (sysd_ok, "systemd is not running in the container"),
+        (containerd_ok, "containerd is not running"),
+        (edgecloud_svc_ok, "the EdgeCloud client service is not running"),
+        (checks["node_ready"], "Kubernetes does not have this node ready"),
+        (int(metrics.get("gpu_allocatable", 0)) >= 1, "Kubernetes has no GPU to give out on this node"),
+    ) if not ok), "")
+    # Some of Theta's history failures take longer than our own limit and never arrive as a 503. One
+    # such call right after a 503 is judged by that 503. A second in a row is judged by the first,
+    # so it is a fault: a client on the node that hangs looks the same.
+    unanswered = status_attempted and status_error_class == "deadline"
+    # A check run is not stored, so status_outcome is then an earlier run's: an answer or an error
+    # of this run that says something else counts before it.
+    answered_otherwise = status_attempted and (
+        any(status_res.get(k) != "complete" for k in STATUS_CHECKS) if live_rpc_ok
+        else status_error_class not in STATUS_HISTORY_ERRORS and not unanswered)
+    status_unverified = (not rpc_ok and uptime >= startup_grace_seconds() and not local_fault and not answered_otherwise
+                         and status_only_fault(previous_status if unanswered else status_outcome,
+                                               status_confirmed_at, metrics, now))
+    if status_unverified:
+        # Nothing is known now about what only GetStatus tells, so those checks are left out and
+        # not sent as failed: nfleet takes a missing check as passed while the probe says ready.
+        for key in ("rpc_ready", "connection_ok", "gpu_detected", "gpu_verified", "network_test"):
+            del checks[key]
+        # The monitor has no such rule and alerts after three minutes without a status.
+        if monitor_misses_only_status(k8s_info.get("monitor") or {}):
+            alerts = [a for a in str(metrics.get("monitor_alerts") or "none").split(", ") if a != "prolonged_unhealthy"]
+            metrics["monitor_alerts"] = ", ".join(alerts) or "none"
+
+    starting_ok = all(checks.get(k, status_unverified) for k in ("systemd_running", "containerd_running", "edgecloud_service", "rpc_ready"))
     connecting_ok = all(
-        checks[k]
+        checks.get(k, status_unverified)
         for k in ("connection_ok", "gpu_detected", "gpu_verified", "network_test", "node_ready")
     ) and int(metrics.get("gpu_allocatable", 0)) >= 1
 
@@ -2379,13 +2879,22 @@ def collect_probe() -> dict:
     elif not starting_ok:
         ready = False
         status_str = "starting" if uptime < 180 else "degraded"
-        if rpc_error:
-            warnings.insert(0, rpc_error)
+        if rpc_error and not metrics.get("status_error_class"):
+            warnings.append(rpc_error)
     else:
         ready = False
         status_str = "connecting" if uptime < startup_grace_seconds() else "degraded"
-    if warnings:
-        metrics["probe_warning"] = "; ".join(dict.fromkeys(w for w in warnings if w))
+    if not rpc_ok:
+        # The status text comes last, so that the reason for a real fault is read first.
+        if local_fault and uptime >= startup_grace_seconds():
+            warnings.append(local_fault)
+        if ready:
+            metrics["status_reporting_detail"] += (
+                " The node's own checks pass, so it counts as ready.")
+        warnings.append(metrics["status_reporting_detail"])
+    # The agent repeats absent keys for up to 30 minutes: an explicit empty warning is
+    # required to clear a reporting warning after the next verified live success.
+    metrics["probe_warning"] = "; ".join(dict.fromkeys(w for w in warnings if w))
 
     components = nvidia_components(k8s_info.get("node_detail"))
     client_version = installed_client_version()

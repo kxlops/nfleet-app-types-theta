@@ -1,7 +1,7 @@
 # App Type Standard v2 (schema_version: 2). Everything above `telemetry:` is as in 0.3.20.
 schema_version: 2
 type_code: edgecloud
-version: "0.6.0"
+version: "0.6.16"
 display_name: Theta EdgeCloud Client
 description: "Theta EdgeCloud GPU & Kubernetes compute provider container with USD job/deployment telemetry, self-healing recovery guard, and keystore backup."
 platform: linux/amd64
@@ -187,6 +187,8 @@ telemetry:
     # pressure, and an unreachable control plane. schedulable is not a connecting check: a failing check
     # pins the app at CONNECTING instead. work_starved (no paid work for 48h) is not here: demand is
     # Theta's side, so it only adds a probe_warning and the app shows WARNING while otherwise healthy.
+    # Theta's GetStatus failing with a history 503 is not here either: while the node's own checks pass
+    # the probe leaves out the checks only GetStatus can answer and warns (status_only_fault).
     # nfleet has an alert rule of its own for two of these conditions and finds them by standard slot,
     # not by name: gpu_contention fills gpu.contended (the gpu_contention rule) and work_starved fills
     # work.starved (its warning is added to the no_paid_work alert when income[].expected_within opts in).
@@ -223,7 +225,7 @@ telemetry:
     # The node.
     - {name: schedulable, label: Accepts new jobs, description: "The Kubernetes node is not cordoned (spec.unschedulable); while No, EdgeCloud sends it no new job and the app is degraded", nature: state, expected: true}
     - {name: node_ready, label: Kubernetes node ready, description: The node's Ready condition is True, nature: state, expected: true}
-    - {name: rpc_ready, label: EdgeCloud RPC, description: "The client's RPC inside the container (127.0.0.1:9545) answered, or a fresh answer of it was reused", nature: state, expected: true}
+    - {name: rpc_ready, label: EdgeCloud RPC, description: "Complete live status or a matching successful probe under 45 seconds old. Failed requests and recovery files cannot establish readiness", nature: state, expected: true}
     - {name: machine_id, label: Machine ID, description: The 32-character id of the node at Theta EdgeCloud, nature: fact, link: "https://controller.thetaedgecloud.com/community/node-spec?nodes={value}"}
     - {name: shard, label: Shard, description: "The EdgeCloud cluster the node is in (the node's label onthetaedgecloud.com/shard, else from the control plane's host name)", nature: fact}
     - {name: gpu_model, label: GPU model, description: The GPU the node advertises (the node's label nvidia.com/gpu.product), nature: fact}
@@ -232,14 +234,14 @@ telemetry:
     - {name: status_reported, label: EdgeCloud status as reported, description: "edgecloud.GetStatus, unchanged, without its two lists of recent jobs and deployments: each of those is sent as an event with its own record", form: payload}
 
     # Work: customer pods, and the jobs and deployments in the node's own ledger.
-    - {name: active_jobs, label: Active workloads, description: Customer pods running on the node now, nature: reading, word: pods, across: sum, standard: work.active, section: workload}
+    - {name: active_jobs, label: Scheduled workload pods, description: Customer pods currently scheduled on the node (kept for work protection), nature: reading, word: pods, across: sum, standard: work.active, section: workload}
     - {name: jobs_total, label: Completed jobs, description: "Jobs in the node's own ledger (observations.sqlite3), each once", nature: total, word: jobs, standard: work.completed_total, section: workload}
     - {name: deployments_total, label: Deployments, description: "Deployment segments in the node's own ledger, each once", nature: total, word: deployments, section: workload}
     - {name: latest_service, label: Latest service, description: The service of the newest job in the ledger, nature: reading, form: text, section: workload}
     - {name: active_workload_pod, label: Active pod, description: "The customer pods running now, as namespace/name; idle when there is none", nature: reading, form: text, section: workload}
-    - {name: last_paid_job_at, label: Last paid job, description: Time of the newest job or deployment in the ledger that paid more than 0, nature: reading, form: time, across: lowest, section: workload}
-    - {name: hours_since_paid_job, label: Time since paid job, description: "Hours from the last paid job to the probe's run", nature: reading, unit: h, decimals: 1, across: highest, section: workload}
-    - {name: work_starved, label: Work starved, description: "Customer pods are scheduled and nothing paid completed for 48 hours: a warning, not degraded", nature: state, expected: false, standard: work.starved, section: workload}
+    - {name: last_paid_job_at, label: Last paid work, description: "Time of the newest completed paid job or deployment, or the latest positive reward rise of a running rental", nature: reading, form: time, across: lowest, section: workload}
+    - {name: hours_since_paid_job, label: Time since paid work, description: "Hours from the last paid work or rental reward rise to the probe's run", nature: reading, unit: h, decimals: 1, across: highest, section: workload}
+    - {name: work_starved, label: Work starved, description: "Customer pods are scheduled without paid activity for 48 hours. Unknown when history gaps could hide work", nature: state, expected: false, standard: work.starved, section: workload}
     - {name: ondemand_pod_restarts, label: On-demand restarts, description: The highest container restart count among the on-demand pods on the node, nature: reading, word: restarts, across: highest, section: workload}
     - {name: ondemand_pod_crashloop, label: On-demand crashloop, description: "An on-demand pod keeps failing to start for a reason other than GPU memory (StartError, CrashLoopBackOff); the app is degraded", nature: state, expected: false, section: workload}
     - {name: ondemand_pod_last_error, label: On-demand last error, description: "The GPU out-of-memory line, or the start error, of the last on-demand pod that failed; empty when none did", nature: reading, form: text, section: workload}
@@ -255,14 +257,16 @@ telemetry:
     - {name: pending_usd, label: Pending, description: "What Theta reports as earned and not yet paid (pending_reward_usd), as Theta gives it", nature: reading, word: USD, decimals: 4, across: sum, as_of: pending_as_of, section: wallet}
     - {name: pending_jobs_usd, label: Jobs, description: The part of pending that is from jobs, nature: reading, word: USD, decimals: 4, across: sum, part_of: pending_usd, as_of: pending_as_of, section: wallet}
     - {name: pending_deployments_usd, label: Deployments, description: The part of pending that is from deployments, nature: reading, word: USD, decimals: 4, across: sum, part_of: pending_usd, as_of: pending_as_of, section: wallet}
-    - {name: pending_as_of, label: Pending as of, description: "Empty while pending is Theta's answer of this run (or of the last two minutes); else the time of the answer the figures are held from", nature: reading, form: time, section: wallet}
+    - {name: pending_as_of, label: Pending as of, description: "Original observation time of a reused answer, empty on a live response or when no answer exists", nature: reading, form: time, section: wallet}
     - {name: pending_reported, label: Pending as reported, description: "Theta's pending_reward_usd answer for this wallet and machine, unchanged", form: payload, section: wallet}
-    - {name: recorded_total_usd, label: Earned in the node's own ledger, description: "This app's own sum of the rewards of every job and deployment in its ledger, also from before nfleet watched it. A check on the rewards nfleet stores: both rise by the same amount", nature: total, word: USD, decimals: 4, section: wallet}
-    - {name: price_hr, label: GPU rate, description: "The hourly GPU price the node asks (edgecloud.GetStatus price_hr, in 1/10,000 USD); set from resources.gpu.price when that is given", nature: reading, word: USD/hr, decimals: 4, scale: 4, across: average, section: wallet}
-    - {name: price_warning, label: Price warning, description: "Why the probe could not set the configured GPU price; empty when there is nothing to warn about", nature: reading, form: text, section: wallet}
+    - {name: recorded_total_usd, label: Earned in the node's own ledger, description: "This app's own sum of the rewards of every job and deployment in its ledger, also from before nfleet watched it. nfleet works out period and daily earnings from its rise, so multi-day rentals are booked on the days they accrue", nature: total, word: USD, decimals: 4, section: wallet}
+    - {name: recorded_jobs_usd, label: Jobs earned, description: "The part of the ledger total earned from completed inference jobs", nature: total, word: USD, decimals: 4, part_of: recorded_total_usd, section: wallet}
+    - {name: recorded_deployments_usd, label: Rental income, description: "The part of the ledger total earned from GPU rentals (deployments)", nature: total, word: USD, decimals: 4, part_of: recorded_total_usd, section: wallet}
+    - {name: price_hr, label: GPU rate, description: "The hourly GPU price the node asks, in 1/10,000 USD (edgecloud.GetStatus price_hr, or the node's label price-hr while the status fails); set from resources.gpu.price when that is given", nature: reading, word: USD/hr, decimals: 4, scale: 4, across: average, section: wallet}
+    - {name: price_warning, label: Price warning, description: "Why the node does not ask the configured GPU price; empty when there is nothing to warn about", nature: reading, form: text, section: wallet}
     - {name: wallet_tfuelwei, label: Wallet TFUEL, description: "The wallet's TFUEL on chain (theta.GetAccount); a wallet two apps share is counted once", nature: reading, word: TFUEL, decimals: 4, scale: 18, across: once_per_identity, as_of: wallet_as_of, section: wallet}
     - {name: wallet_thetawei, label: Wallet THETA, description: The wallet's THETA on chain, nature: reading, word: THETA, decimals: 4, scale: 18, across: once_per_identity, as_of: wallet_as_of, section: wallet}
-    - {name: wallet_as_of, label: Wallet balances as of, description: "Empty while the balances are the chain's answer of the last minute; else the time of the answer they are held from", nature: reading, form: time, section: wallet}
+    - {name: wallet_as_of, label: Wallet balances as of, description: "Original observation time of reused balances, empty on a live response or when no answer exists", nature: reading, form: time, section: wallet}
     - {name: wallet_account_reported, label: Wallet account as reported, description: "theta.GetAccount for the wallet, unchanged; null while the chain knows no such account", form: payload, section: wallet}
     - {name: eenp_staked, label: EENP staked, description: The wallet has an Elite Edge Node stake (the explorer's hasEenpStake), nature: state, section: wallet}
 
@@ -278,6 +282,7 @@ telemetry:
         rented: Rented
         relisting: Re-listing
         unlisted: Not in pool
+        unknown: Unknown
       section: market
     - {name: candidate_listed, label: In candidate pool, description: "The machine is listed in Theta's public candidate pool (community/nodes)", nature: state, section: market}
     - {name: controller_price_hr, label: Controller spec price, description: "The hourly price in Theta's record of the node (node-spec PriceHr, in 1/10,000 USD)", nature: reading, word: USD/hr, decimals: 4, scale: 4, across: average, section: market}
@@ -365,7 +370,7 @@ telemetry:
       expected: [healthy, active_workload]
       labels:
         healthy: Healthy
-        active_workload: Waiting for a workload to end
+        active_workload: No repairs while a job runs
         initializing: Initializing
         checks_pending: Checks pending
         disk_pressure: Disk pressure
@@ -387,7 +392,7 @@ telemetry:
         state_invalid: Guard state not readable
       section: diagnostics
     - {name: recovery_budget_used, label: Repairs (24 h), description: "Automatic repairs in the last 24 hours, out of 6", nature: reading, word: repairs, across: highest, section: diagnostics}
-    - {name: monitor_alerts, label: Monitor alerts, description: "What the container's monitor raises (prolonged_unhealthy, recovery_status_stale, recovery_budget_exhausted, monitor_state_invalid), or none", nature: reading, form: text, section: diagnostics}
+    - {name: monitor_alerts, label: Monitor alerts, description: "What the container's monitor raises (prolonged_unhealthy, recovery_status_stale, recovery_budget_exhausted, monitor_state_invalid), or none. prolonged_unhealthy is left out while only Theta's status is missing", nature: reading, form: text, section: diagnostics}
     - {name: control_plane_ok, label: Control plane reachable, description: "HTTPS from inside the container to the EdgeCloud control plane works; while No the app is degraded", nature: state, expected: true, section: diagnostics}
     - {name: control_plane_latency_ms, label: Control plane latency, nature: reading, unit: ms, across: average, section: diagnostics}
     - {name: dns_latency_ms, label: DNS latency, description: Lookup of the control plane's name, nature: reading, unit: ms, across: average, section: diagnostics}
@@ -400,9 +405,46 @@ telemetry:
     - {name: restart_cordon_seconds, label: Cordoned after restart, description: "How long the node stayed cordoned across the last container restart before the cordon was lifted", nature: reading, unit: s, across: highest, section: diagnostics}
     - {name: last_restart_uncordon_at, label: Last uncordon, description: When the cordon of the last container restart was lifted, nature: reading, form: time, section: diagnostics}
     - {name: uptime_seconds, label: Container uptime, nature: reading, unit: s, across: average, section: diagnostics}
-    - {name: rpc_latency_ms, label: RPC latency, description: "Time of the EdgeCloud RPC call of this run; 0 when a fresh answer was reused", nature: reading, unit: ms, across: average, section: diagnostics}
+    - {name: rpc_latency_ms, label: RPC latency, description: "Time of the EdgeCloud RPC call of this run; 0 when a fresh answer was reused, unknown for a deferred retry", nature: reading, unit: ms, across: average, section: diagnostics}
     - {name: probe_duration_ms, label: Probe duration, nature: reading, unit: ms, across: average, section: diagnostics}
-    - {name: probe_source, label: Probe source, description: "Where the status of this run came from. In order: live_rpc, and sqlite_fresh_cache (an answer under 45 seconds old, reused). Marked: sqlite_cache and recovery_cache (the RPC did not answer) and unavailable", nature: state, form: text, expected: [live_rpc, sqlite_fresh_cache], labels: {live_rpc: Live answer, sqlite_fresh_cache: Answer under 45 s old, sqlite_cache: Last stored answer, recovery_cache: Recovery guard's file, unavailable: No status}, section: diagnostics}
+    - {name: probe_source, label: Probe source, description: "Live RPC or a verified recent answer can satisfy readiness. SQLite fallback and recovery checks are historical context only", nature: state, form: text, expected: [live_rpc, sqlite_fresh_cache], labels: {live_rpc: Live answer, sqlite_fresh_cache: Answer under 45 s old, sqlite_cache: Last stored answer, recovery_cache: Recovery guard's file, unavailable: No status}, section: diagnostics}
+    - {name: status_last_attempt_at, label: Last probe status attempt, description: "When this probe last called GetStatus; cache hits, check mode and lock waits do not advance it", nature: reading, form: time, section: diagnostics}
+    - {name: status_last_success_at, label: Last status answer, description: "When Theta last answered GetStatus, from the ledger; unknown until it has, and unchanged by fallback", nature: reading, form: time, section: diagnostics}
+    - {name: status_error_class, label: Status fetch error, description: "Safe class of the last attempted probe GetStatus call; empty after live success. Raw responses and request identifiers are excluded", nature: reading, form: text, section: diagnostics}
+    - {name: status_http_status, label: Status fetch HTTP code, description: "HTTP status reported by a failed GetStatus call, including an upstream status wrapped in its RPC error; unknown for a local timeout", nature: reading, section: diagnostics}
+    - {name: status_failure_count, label: Consecutive status failures, description: "Actual failed live calls by the probe since its last success; cache hits, check mode and lock waits do not count", nature: reading, word: attempts, section: diagnostics}
+    - {name: status_observed_at, label: Status observed at, description: "Original observation time of the live or SQLite status being used; unknown for recovery-file fallback because its rewrite time does not establish a live status observation", nature: reading, form: time, section: diagnostics}
+    - {name: status_age_seconds, label: Status age, description: "Age of the status observation, not the probe run; unknown for recovery-file fallback or a future observation time", nature: reading, unit: s, across: highest, section: diagnostics}
+    - {name: status_reporting_state, label: Status reporting, description: "Reporting freshness, independent of local readiness. A recorded live-fetch failure stays visible through cache hits, check runs and lock waits until a normal live call succeeds", nature: state, form: text, expected: [fresh, cached], labels: {fresh: Live answer, cached: Recent cache, delayed: Delayed, unavailable: Unavailable}, section: reporting}
+    - {name: status_reporting_detail, label: Reporting detail, description: "Safe explanation of the last recorded status fetch, the source in use and the last recorded probe success", nature: reading, form: text, section: reporting}
+    - {name: history_jobs_state, label: Jobs history coverage, description: "Recency of the recorded interval, not an all-time completeness claim", nature: state, form: text, expected: [current], labels: {current: Recorded interval current, incomplete: Incomplete, unknown: Unknown}, section: history}
+    - {name: history_jobs_detail, label: Jobs history detail, description: "Recorded interval, safe last failure and why this run did or did not sync", nature: reading, form: text, section: history}
+    - {name: history_jobs_last_result, label: Jobs history sync result, description: "This run: success, progress, failed, not_due, backoff, source_unavailable, budget_skipped, check_skipped, lock_busy or unavailable; skips do not count as attempts", nature: reading, form: text, section: history}
+    - {name: history_jobs_last_attempt_at, label: Last jobs history attempt, description: "Last recorded full history sync attempt; skips do not advance it", nature: reading, form: time, section: history}
+    - {name: history_jobs_last_success_at, label: Last successful jobs history read, description: "When a window was last read and recorded, also while older windows remain; an existing checkpoint update is retained as legacy evidence until then", nature: reading, form: time, section: history}
+    - {name: history_jobs_error_class, label: Jobs history error, description: "Safe class of the last attempted history sync; raw errors and identifiers are excluded", nature: reading, form: text, section: history}
+    - {name: history_jobs_http_status, label: Jobs history HTTP code, description: "Known HTTP status of a failed history sync; unknown for local deadlines", nature: reading, section: history}
+    - {name: history_jobs_failure_count, label: Consecutive jobs history failures, description: "Actual failed full sync attempts; skips and recent records neither add failures nor clear them", nature: reading, word: attempts, section: history}
+    - {name: history_jobs_covered_from, label: Jobs interval begins, description: "Start of the recorded checkpoint interval; data outside this interval is not certified", nature: reading, form: time, section: history}
+    - {name: history_jobs_covered_through, label: Jobs covered through, description: "End of the recorded checkpoint interval; recent records alone cannot advance it and legacy intervals are not retroactively reverified", nature: reading, form: time, section: history}
+    - {name: history_deployments_state, label: Deployments history coverage, description: "Recency of the recorded interval, not an all-time completeness claim", nature: state, form: text, expected: [current], labels: {current: Recorded interval current, incomplete: Incomplete, unknown: Unknown}, section: history}
+    - {name: history_deployments_detail, label: Deployments history detail, description: "Recorded interval, safe last failure and why this run did or did not sync", nature: reading, form: text, section: history}
+    - {name: history_deployments_last_result, label: Deployments history sync result, description: "This run: success, progress, failed, not_due, backoff, source_unavailable, budget_skipped, check_skipped, lock_busy or unavailable; skips do not count as attempts", nature: reading, form: text, section: history}
+    - {name: history_deployments_last_attempt_at, label: Last deployments history attempt, description: "Last recorded full history sync attempt; skips do not advance it", nature: reading, form: time, section: history}
+    - {name: history_deployments_last_success_at, label: Last successful deployments history read, description: "When a window was last read and recorded, also while older windows remain; an existing checkpoint update is retained as legacy evidence until then", nature: reading, form: time, section: history}
+    - {name: history_deployments_error_class, label: Deployments history error, description: "Safe class of the last attempted history sync; raw errors and identifiers are excluded", nature: reading, form: text, section: history}
+    - {name: history_deployments_http_status, label: Deployments history HTTP code, description: "Known HTTP status of a failed history sync; unknown for local deadlines", nature: reading, section: history}
+    - {name: history_deployments_failure_count, label: Consecutive deployments history failures, description: "Actual failed full sync attempts; skips and recent records neither add failures nor clear them", nature: reading, word: attempts, section: history}
+    - {name: history_deployments_covered_from, label: Deployments interval begins, description: "Start of the recorded checkpoint interval; data outside this interval is not certified", nature: reading, form: time, section: history}
+    - {name: history_deployments_covered_through, label: Deployments covered through, description: "End of the recorded checkpoint interval; recent records alone cannot advance it and legacy intervals are not retroactively reverified", nature: reading, form: time, section: history}
+    - {name: history_jobs_next_attempt_at, label: Next jobs history attempt, description: "Scheduled next normal attempt or bounded retry; skips keep the recorded schedule", nature: reading, form: time, section: history}
+    - {name: history_jobs_window_seconds, label: Jobs history request window, description: "Maximum request span, reduced on source or budget failure; defaults to one hour for jobs and one day for deployments", nature: reading, unit: s, section: history}
+    - {name: history_jobs_refresh_from_at, label: Jobs unfinished refresh begins, description: "Original start of the next unfinished bounded window; unknown when the scan is complete", nature: reading, form: time, section: history}
+    - {name: history_jobs_refresh_until_at, label: Jobs refresh target, description: "Fixed end of the unfinished history scan, preserved across retries and probe restarts", nature: reading, form: time, section: history}
+    - {name: history_deployments_next_attempt_at, label: Next deployments history attempt, description: "Scheduled next normal attempt or bounded retry; skips keep the recorded schedule", nature: reading, form: time, section: history}
+    - {name: history_deployments_window_seconds, label: Deployments history request window, description: "Maximum request span, reduced on source or budget failure; defaults to one hour for jobs and one day for deployments", nature: reading, unit: s, section: history}
+    - {name: history_deployments_refresh_from_at, label: Deployments unfinished refresh begins, description: "Original start of the next unfinished bounded window; unknown when the scan is complete", nature: reading, form: time, section: history}
+    - {name: history_deployments_refresh_until_at, label: Deployments refresh target, description: "Fixed end of the unfinished history scan, preserved across retries and probe restarts", nature: reading, form: time, section: history}
     - {name: store_warning, label: Ledger warning, description: "Why the probe could not open or write its own ledger; empty when there is nothing to warn about", nature: reading, form: text, section: diagnostics}
   events:
     # One job, or one deployment segment, of the node's own ledger. The probe sends it again
@@ -425,21 +467,25 @@ telemetry:
         - {name: cordoned_seconds, label: Cordoned for, unit: s}
         - {name: seconds_after_boot, label: After boot, unit: s}
         - {name: by, label: Lifted by, form: text}
-  # What the node earned is the sum of its jobs' and deployments' rewards, each once. The
-  # ledger's own total stands beside it, and pending is what Theta has not paid yet. Theta pays
-  # in TFUEL to the wallet and reports no payout the probe can read, so there is no earnings check.
+  # What the node earned over a period is the rise of recorded_total_usd (the ledger's own sum of
+  # every job and deployment, each once), so running multi-day rentals are booked on the days they
+  # accrue rather than all at start or end. The itemized job_completed events stay on the Earnings
+  # tab beside it, and pending is what Theta has not paid yet. Theta pays in TFUEL to the wallet
+  # and reports no payout the probe can read, so there is no earnings check.
   income:
     - id: earned
       label: Earned
-      event: job_completed
       total: recorded_total_usd
       pending: pending_usd
-      note: "Rewards as Theta lists them for each job and deployment, in USD. Theta pays them out in TFUEL; a payout is not reported here."
+      note: "Accrued USD rewards from the node's ledger (jobs and rentals together), booked on the hours and days they rise. Theta pays them out in TFUEL; a payout is not reported here."
   view:
     icon: "☁"
-    headline: [schedulable, candidate_pool_state, price_hr, last_paid_job_at]
-    columns: [schedulable, shard, gpu_model, price_hr, candidate_pool_state, controller_spec_drift, deployments_total]
+    headline: [schedulable, status_reporting_state, candidate_pool_state, price_hr, last_paid_job_at]
+    columns: [schedulable, status_reporting_state, shard, gpu_model, price_hr, candidate_pool_state, controller_spec_drift, deployments_total]
     sections:
+      - id: reporting
+        title: Status reporting
+        figures: [status_reporting_state, status_reporting_detail, probe_source, status_last_success_at, status_observed_at, status_age_seconds]
       - id: workload
         title: Workloads and jobs
         figures: [latest_service, active_workload_pod, deployments_total, hours_since_paid_job, evicted_pods_30m, ondemand_pod_restarts]
@@ -456,8 +502,13 @@ telemetry:
         title: Health and diagnostics
         figures: [recovery_reason, recovery_budget_used, node_ready, control_plane_ok, monitor_alerts, restart_cordon_seconds]
         events: [node_uncordoned_after_restart]
+      - id: history
+        title: History coverage
+        tab: earnings
+        figures: [history_jobs_state, history_jobs_detail, history_jobs_covered_through, history_deployments_state, history_deployments_detail, history_deployments_covered_through]
       - id: wallet
         title: Wallet and rate
         tab: earnings
-        figures: [price_hr, wallet_tfuelwei, wallet_thetawei, eenp_staked]
+        figures: [recorded_deployments_usd, recorded_jobs_usd, price_hr, wallet_tfuelwei, wallet_thetawei, eenp_staked]
+        events: [job_completed]
         identities: [wallet_tfuelwei, pending_usd]

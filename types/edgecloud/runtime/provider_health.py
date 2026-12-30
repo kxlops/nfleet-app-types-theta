@@ -467,8 +467,10 @@ def _qualify(state: dict, now: int, worker_bad: bool) -> None:
     if not parts:
         state["episode"] = None
     else:
+        # A part that joins later can be the older fault. The start only moves back, also when the
+        # older part is healthy again before the others.
         since = (state.get("episode") or {}).get("since")
-        state["episode"] = {"since": min(parts.values()) if since is None else since, "parts": parts}
+        state["episode"] = {"since": min(parts.values() if since is None else (since, *parts.values())), "parts": parts}
 
 
 def _counts(state: dict) -> dict:
@@ -593,7 +595,8 @@ def _message(state: dict, now: int, control_plane_ok: bool | None, counts: dict,
         parts.append(f"Its last exit code was {pod['last_exit_code']}.")
     tunnel = state.get("tunnel")
     if api_fails and tunnel and tunnel["tx_bytes"] > tunnel["tx_then"] and now - tunnel["rx_since"] >= API_MIN_SECONDS:
-        parts.append(f"The cluster tunnel received nothing for {_span(now - tunnel['rx_since'])} while it was sending.")
+        # "At least": the kernel does not say when the last byte came, only that none came since our first sample of it.
+        parts.append(f"The cluster tunnel received nothing for at least {_span(now - tunnel['rx_since'])} while it was sending.")
     if "gpu_state" in unknown:
         parts.append("Theta reads this node's GPU state as unknown.")
     if control_plane_ok is not None:

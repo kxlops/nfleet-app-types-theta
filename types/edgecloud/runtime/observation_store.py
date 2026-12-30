@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS records (
   identity TEXT NOT NULL, kind TEXT NOT NULL, record_id TEXT NOT NULL, first_seen_at TEXT NOT NULL,
   last_seen_at TEXT NOT NULL, event_time TEXT, start_time TEXT, end_time TEXT, reward_usd TEXT,
   service_name TEXT, state TEXT, payload_sha256 TEXT NOT NULL, payload_json TEXT NOT NULL,
+  reward_changed_at TEXT,
   PRIMARY KEY (identity, kind, record_id)
 );
 CREATE INDEX IF NOT EXISTS idx_records_event_time ON records (identity, kind, event_time);
@@ -47,6 +48,16 @@ CREATE TABLE IF NOT EXISTS nfleet_emitted_events (
   identity TEXT NOT NULL, kind TEXT NOT NULL, record_id TEXT NOT NULL, emitted_at TEXT NOT NULL,
   payload_sha256 TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (identity, kind, record_id)
+);
+CREATE TABLE IF NOT EXISTS source_outcomes (
+  identity TEXT NOT NULL, source TEXT NOT NULL, attempted_at TEXT NOT NULL,
+  last_success_at TEXT, error_class TEXT NOT NULL, http_status INTEGER, failure_count INTEGER NOT NULL,
+  PRIMARY KEY (identity, source)
+);
+CREATE TABLE IF NOT EXISTS history_sync_policy (
+  identity TEXT NOT NULL, kind TEXT NOT NULL, window_seconds INTEGER NOT NULL, next_attempt_at TEXT NOT NULL,
+  cursor_at TEXT, target_at TEXT,
+  PRIMARY KEY (identity, kind)
 );
 """
 
@@ -182,9 +193,60 @@ class Store:
             pass
         self.conn.execute("PRAGMA journal_mode=WAL")
         self.conn.executescript(BASE_TABLES_SCHEMA)
+        cols = {r[1] for r in self.conn.execute("PRAGMA table_info(records)").fetchall()}
+        if "reward_changed_at" not in cols:
+            self.conn.execute("ALTER TABLE records ADD COLUMN reward_changed_at TEXT")
 
     def close(self) -> None:
         self.conn.close()
+
+    def source_outcome(self, identity: str, source: str) -> dict:
+        row = self.conn.execute(
+            "SELECT attempted_at, last_success_at, error_class, http_status, failure_count "
+            "FROM source_outcomes WHERE identity=? AND source=?", (identity, source),
+        ).fetchone()
+        return dict(zip(("attempted_at", "last_success_at", "error_class", "http_status", "failure_count"), row)) if row else {
+            "attempted_at": None, "last_success_at": None, "error_class": "", "http_status": None, "failure_count": 0,
+        }
+
+    def record_source_outcome(self, identity: str, source: str, attempted_at: str,
+                              error_class: str = "", http_status: int | None = None, *,
+                              incomplete: bool = False, success_at: str | None = None,
+                              new_streak: bool = False) -> dict:
+        """One outcome per actual call, never a cache read or an RPC lock wait."""
+        prev = self.source_outcome(identity, source)
+        # Replayed samples and a backwards clock step must not inflate a failure streak or
+        # move the last verified success backwards.
+        if prev["attempted_at"] and attempted_at <= prev["attempted_at"]:
+            return prev
+        # success_at with an error: some windows were read before the failure, so the streak starts anew.
+        # So it does when the caller says the earlier failures were of another kind (new_streak).
+        failures = 0 if not error_class else 1 if success_at or new_streak else prev["failure_count"] + 1
+        success_at = success_at or (prev["last_success_at"] if error_class or incomplete else attempted_at)
+        if incomplete:
+            error_class, http_status, failures = prev["error_class"], prev["http_status"], prev["failure_count"]
+        self.conn.execute(
+            "INSERT OR REPLACE INTO source_outcomes VALUES (?,?,?,?,?,?,?)",
+            (identity, source, attempted_at, success_at, error_class, http_status, failures),
+        )
+        self.conn.commit()
+        return self.source_outcome(identity, source)
+
+    def history_policy(self, identity: str, kind: str) -> dict:
+        row = self.conn.execute(
+            "SELECT window_seconds, next_attempt_at, cursor_at, target_at FROM history_sync_policy WHERE identity=? AND kind=?",
+            (identity, kind),
+        ).fetchone()
+        return dict(zip(("window_seconds", "next_attempt_at", "cursor_at", "target_at"), row)) if row else {
+            "window_seconds": 3600 if kind == "jobs" else 86400, "next_attempt_at": None,
+            "cursor_at": None, "target_at": None,
+        }
+
+    def save_history_policy(self, identity: str, kind: str, window_seconds: int, next_attempt_at: str,
+                            cursor_at: str | None = None, target_at: str | None = None) -> None:
+        self.conn.execute("INSERT OR REPLACE INTO history_sync_policy VALUES (?,?,?,?,?,?)",
+                          (identity, kind, window_seconds, next_attempt_at, cursor_at, target_at))
+        self.conn.commit()
 
     def maintain(self, now: datetime, snapshot_days: int = 7) -> dict:
         """Bound the database: drop per-minute status/pending snapshots older than snapshot_days
@@ -280,25 +342,36 @@ class Store:
             digest = sha256_text(raw)
             event_at, start_at, end_at, reward_s, service, state = record_fields(kind, item)
             row = self.conn.execute(
-                "SELECT first_seen_at, payload_sha256 FROM records WHERE identity=? AND kind=? AND record_id=?",
+                "SELECT first_seen_at, payload_sha256, reward_usd, reward_changed_at FROM records WHERE identity=? AND kind=? AND record_id=?",
                 (identity, kind, rid),
             ).fetchone()
+            reward_dec = Decimal(reward_s)
             if row is None or not row[0]:
                 inserted += 1
                 first_seen = now_s
+                reward_changed_at = (event_at or now_s) if reward_dec > 0 else None
             else:
                 first_seen = row[0]
                 if row[1] != digest:
                     revised += 1
+                prev_reward = Decimal(row[2] or "0")
+                prev_changed_at = row[3]
+                if reward_dec > prev_reward:
+                    reward_changed_at = now_s
+                else:
+                    reward_changed_at = prev_changed_at
             self.conn.execute(
                 """
                 INSERT OR REPLACE INTO records (
                   identity, kind, record_id, first_seen_at, last_seen_at,
                   event_time, start_time, end_time, reward_usd, service_name,
-                  state, payload_sha256, payload_json
-                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                  state, payload_sha256, payload_json, reward_changed_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                 """,
-                (identity, kind, rid, first_seen, now_s, event_at, start_at, end_at, reward_s, service, state, digest, raw),
+                (
+                    identity, kind, rid, first_seen, now_s, event_at, start_at, end_at,
+                    reward_s, service, state, digest, raw, reward_changed_at,
+                ),
             )
         return inserted, revised
 
@@ -339,16 +412,31 @@ class Store:
         }
 
     def latest_paid_event_time(self, identity: str) -> str | None:
-        """Most recent event_time of a stored job/deployment that paid a non-zero reward."""
+        """Most recent paid activity: completed job/deployment event_time or positive reward revision."""
         row = self.conn.execute(
             """
-            SELECT MAX(event_time) FROM records
-            WHERE identity=? AND event_time IS NOT NULL AND event_time != ''
+            SELECT MAX(event_time), MAX(reward_changed_at) FROM records
+            WHERE identity=?
               AND reward_usd IS NOT NULL AND CAST(reward_usd AS REAL) > 0
             """,
             (identity,),
         ).fetchone()
-        return str(row[0]) if row and row[0] else None
+        if not row:
+            return None
+        candidates: list[tuple[datetime, str]] = []
+        for raw in (row[0], row[1]):
+            if not raw:
+                continue
+            s = str(raw).strip()
+            if not s:
+                continue
+            try:
+                candidates.append((parse_z(s), s))
+            except Exception:
+                pass
+        if not candidates:
+            return None
+        return max(candidates, key=lambda pair: pair[0])[1]
 
     def latest_service(self, identity: str) -> str:
         row = self.conn.execute(

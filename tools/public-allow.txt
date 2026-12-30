@@ -36,7 +36,7 @@ types/guardian/runtime/guardian.yaml	35.230.172.8	# Theta mainnet Guardian P2P s
 types/guardian/runtime/guardian.yaml	34.83.204.5	# Theta mainnet Guardian P2P seed (GCP)
 
 # Official Theta release identifiers (public upstream git commit, S3 ETag, APT deb build hash)
-types/edgecloud/Dockerfile	6f63676cfaa76f2a6651254b2384141a	# Official Theta EdgeCloud 0.1.30 .deb APT package hash
+types/edgecloud/Dockerfile	28873a7876eee85d18db01c814838a7c	# Official Theta EdgeCloud 0.1.32 .deb APT package hash
 types/guardian/*	f60ce0c87b92672986ba5dc7e22d3a61066feae6	# Official Theta Guardian 4.1.4 upstream git commit hash
 types/guardian/*	cc41ee04393748f97d4bb45e7bfc4165	# Official Theta Guardian 4.1.4 Linux binary S3 ETag
 docs/guardian-api.md	f60ce0c87b92672986ba5dc7e22d3a61066feae6	# Official Theta Guardian 4.1.4 upstream git commit hash
